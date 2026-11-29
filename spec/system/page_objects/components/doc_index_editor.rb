@@ -357,6 +357,17 @@ module PageObjects
           .map(&:text)
       end
 
+      # Counted by selector rather than through `links_in_section`, whose text
+      # reads cost several browser round trips per row. For a full section that
+      # adds up to most of a minute on a busy runner.
+      def has_links_in_section?(title, count:)
+        has_css?("#{section_selector(title)} .doc-category-index-editor__link-label", count:)
+      end
+
+      def has_link_in_section?(link_title, section_title)
+        has_css?("#{section_selector(section_title)} #{link_selector(link_title)}")
+      end
+
       # Retrying matchers rather than a bare comparison against `link_labels`:
       # `drag_and_drop` drives the browser directly and so skips Capybara's
       # settle, meaning an order read straight after a drop can still be the

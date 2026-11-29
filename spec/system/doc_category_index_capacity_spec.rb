@@ -82,18 +82,19 @@ RSpec.describe "Doc index capacity" do
           count: DocCategories::Index::MAX_LINKS_PER_SECTION,
         ),
     )
-    expect(editor.links_in_section("Source").size).to eq(2)
-    expect(editor.links_in_section("Destination").size).to eq(
-      DocCategories::Index::MAX_LINKS_PER_SECTION,
+    expect(editor).to have_links_in_section("Source", count: 2)
+    expect(editor).to have_links_in_section(
+      "Destination",
+      count: DocCategories::Index::MAX_LINKS_PER_SECTION,
     )
     expect(editor).to have_no_pending_changes
 
     # Moving out of a full section must remain possible.
     editor.move_link_to_section(section.sidebar_links.first.title, "Source")
-    expect(editor.links_in_section("Source").size).to eq(3)
+    expect(editor).to have_links_in_section("Source", count: 3)
     editor.move_link_to_section(source_title, "Destination")
-    expect(editor.links_in_section("Source").size).to eq(2)
-    expect(editor.links_in_section("Destination")).to include(source_title)
+    expect(editor).to have_links_in_section("Source", count: 2)
+    expect(editor).to have_link_in_section(source_title, "Destination")
   end
 
   it "blocks saving the category with an oversized loaded draft" do
