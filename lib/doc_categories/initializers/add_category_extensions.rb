@@ -8,9 +8,26 @@ module ::DocCategories
 
         def self.prepended(controller)
           controller.before_action :authorize_documentation_index_params, only: :update
+          controller.around_action :with_sidebar_setup_transaction,
+                                   only: :update,
+                                   if: :including_topics_on_conversion?
         end
 
         private
+
+        def including_topics_on_conversion?
+          settings = params[:category_type_settings]
+          Array(params[:category_types]).include?("documentation") &&
+            settings.is_a?(ActionController::Parameters) &&
+            ActiveModel::Type::Boolean.new.cast(settings[:doc_include_topics])
+        end
+
+        def with_sidebar_setup_transaction
+          ::Category.transaction do
+            yield
+            raise ActiveRecord::Rollback unless response.successful?
+          end
+        end
 
         def authorize_documentation_index_params
           if !SiteSetting.doc_categories_enabled || INDEX_PARAMS.none? { |key| params.key?(key) }
@@ -19,6 +36,11 @@ module ::DocCategories
 
           if guardian.is_admin?
             raise Discourse::NotFound if !guardian.can_see_category?(@category)
+            # Conversion requests can echo the old empty mode, including on retry.
+            if params[:doc_index_topic_id].blank? && params[:doc_index_sections].blank? &&
+                 (@category.doc_index_topic_id.nil? || including_topics_on_conversion?)
+              params.delete(:doc_index_topic_id)
+            end
             return
           end
 

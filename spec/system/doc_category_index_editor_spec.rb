@@ -115,13 +115,14 @@ describe "Doc Category Index Editor" do
   end
 
   context "with editor mode" do
-    it "offers only Clear sidebar in the index options menu" do
+    it "offers manual organization actions when AI is disabled" do
       editor.visit_doc_index_tab(category).switch_to_mode("mode_direct")
       find(".doc-category-index-editor__options-trigger").click
 
       within(".index-options-menu-content") do
         expect(page).to have_button("Clear sidebar", count: 1)
-        expect(page).to have_css("button", count: 1)
+        expect(page).to have_button("Preview order by topic views", disabled: true)
+        expect(page).to have_no_button("Suggest section names with AI")
         expect(page).to have_no_css("input[type='checkbox']")
       end
     end
@@ -213,25 +214,13 @@ describe "Doc Category Index Editor" do
       expect(index.sidebar_sections.first.sidebar_links.first.title).to eq("My Link")
     end
 
-    it "blocks saving an empty section until a link is added" do
+    it "saves a named section before any topics are added" do
       editor.visit_doc_index_tab(category).switch_to_mode("mode_direct")
-      expect(editor).to have_editor
-
-      # A section without links triggers "must contain at least one item"
-      editor.add_section(title: "Empty Section")
-      editor.save_category
-      expect(page).to have_content(
-        I18n.t(
-          "js.doc_categories.category_settings.sidebar_structure_editor.validation_empty_section",
-        ),
-      )
-      expect(category.reload.doc_categories_index).to be_nil
-
-      editor.add_manual_link(title: "Link", url: "https://example.com")
+      editor.add_section(title: "Getting started")
       editor.save_category
       expect(editor).to have_no_pending_changes
-      expect(category.reload.doc_categories_index.sidebar_sections.first.title).to eq(
-        "Empty Section",
+      expect(category.reload.doc_categories_index.sidebar_structure.first[:text]).to eq(
+        "Getting started",
       )
     end
   end

@@ -11,6 +11,8 @@ DocCategories::Engine.routes.draw do
       :constraints => ::DocCategories::DocsLegacyConstraint.new
 
   post "/doc-categories/indexes/:category_id/unindexed_topics" => "indexes#unindexed_topics"
+  post "/doc-categories/indexes/:category_id/suggestions" => "indexes#suggestions"
+  post "/doc-categories/indexes/:category_id/topic_views" => "indexes#topic_views"
   put "/doc-categories/indexes/:category_id" => "indexes#update"
 end
 

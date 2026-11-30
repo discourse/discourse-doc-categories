@@ -36,6 +36,125 @@ RSpec.describe "Review unindexed documentation topics" do
     sign_in(admin)
   end
 
+  it "previews adding all missing topics and waits for the category save" do
+    editor.visit_doc_index_tab(category)
+    click_button("Add all topics")
+    within(".d-modal") do
+      expect(page).to have_content(missing_topic.title)
+      expect(page).to have_no_content(indexed_topic.title)
+      click_button("Apply to editor")
+    end
+    expect(category.doc_categories_index.indexed_topic_ids).to contain_exactly(indexed_topic.id)
+    editor.save_category
+    expect(editor).to have_no_pending_changes
+    expect(category.reload.doc_categories_index.indexed_topic_ids).to contain_exactly(
+      indexed_topic.id,
+      missing_topic.id,
+    )
+  end
+
+  it "lets admins discard the view-based order or apply it to the draft" do
+    index = category.reload.doc_categories_index
+    index.sidebar_sections.last.sidebar_links.create!(
+      topic: missing_topic,
+      href: missing_topic.relative_url,
+      position: 1,
+    )
+    missing_topic.update!(views: 500)
+    editor.visit_doc_index_tab(category)
+    click_button("Organize sidebar")
+    click_button("Preview order by topic views")
+    within(".d-modal") do
+      expect(page).to have_css("li:first-child", text: "Reference")
+      click_button("Cancel")
+    end
+    expect(editor).to have_no_pending_changes
+
+    click_button("Organize sidebar")
+    click_button("Preview order by topic views")
+    click_button("Apply to editor")
+    expect(index.sidebar_sections.first.title).to eq("Start here")
+    editor.save_category
+    expect(editor).to have_no_pending_changes
+    expect(index.sidebar_sections.reload.pluck(:title)).to eq(["Reference", "Start here"])
+  end
+
+  context "with AI enabled", if: defined?(DiscourseAi::Completions::Llm) do
+    fab!(:llm_model, :fake_model)
+
+    before do
+      SiteSetting.discourse_ai_enabled = true
+      SiteSetting.ai_default_llm_model = llm_model.id
+    end
+
+    it "moves a bulk-imported topic into an existing section after review" do
+      editor.visit_doc_index_tab(category)
+      click_button("Add all topics")
+      click_button("Apply to editor")
+      editor.save_category
+      expect(editor).to have_no_pending_changes
+
+      click_button("Organize sidebar")
+      click_button("Suggest topics for existing sections with AI")
+      expect(page).to have_content("There are no suggested changes.")
+      DiscourseAi::Completions::Llm.with_prepared_responses(
+        [{ placements: [{ topic: missing_topic.id, section: 0 }] }.to_json],
+      ) do
+        within(".d-modal") do
+          select "Topics in All topics", from: "Topics to organize"
+          expect(page).to have_css("h3", text: "Start here")
+          expect(page).to have_css("li", text: missing_topic.title)
+          click_button("Apply to editor")
+        end
+      end
+      index = category.reload.doc_categories_index
+      expect(index.sidebar_sections.find_by!(title: "All topics").sidebar_links.sole.topic).to eq(
+        missing_topic,
+      )
+      editor.save_category
+      expect(editor).to have_no_pending_changes
+      expect(index.sidebar_sections.find_by!(title: "All topics").sidebar_links).to be_empty
+      expect(
+        index.sidebar_sections.find_by!(title: "Start here").sidebar_links.pluck(:topic_id),
+      ).to contain_exactly(indexed_topic.id, missing_topic.id)
+    end
+
+    it "suggests sections independently and lets the admin place topics into an unsaved section" do
+      editor.visit_doc_index_tab(category)
+      DiscourseAi::Completions::Llm.with_prepared_responses([{ sections: ["Security"] }.to_json]) do
+        click_button("Organize sidebar")
+        click_button("Suggest section names with AI")
+        within(".d-modal") do
+          expect(page).to have_content("Security")
+          click_button("Apply to editor")
+        end
+      end
+      expect(page).to have_content("Security")
+      expect(category.doc_categories_index.indexed_topic_ids).to contain_exactly(indexed_topic.id)
+      DiscourseAi::Completions::Llm.with_prepared_responses(
+        [{ placements: [{ topic: missing_topic.id, section: 2 }] }.to_json],
+      ) do
+        click_button("Organize sidebar")
+        click_button("Suggest topics for existing sections with AI")
+        within(".d-modal") do
+          expect(page).to have_content(missing_topic.title)
+          click_button("Apply to editor")
+        end
+      end
+      editor.save_category
+      expect(editor).to have_no_pending_changes
+      expect(
+        category
+          .reload
+          .doc_categories_index
+          .sidebar_sections
+          .find_by!(title: "Security")
+          .sidebar_links
+          .pluck(:topic_id),
+      ).to eq([missing_topic.id])
+    end
+  end
+
   context "when a private subcategory contains documentation topics" do
     fab!(:group)
     fab!(:private_subcategory) do

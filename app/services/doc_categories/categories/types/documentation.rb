@@ -37,16 +37,31 @@ module DocCategories
 
           def configure_category(category, guardian:, configuration_values: {})
             category.with_lock do
-              category.custom_fields[CUSTOM_FIELD] = true
-              category.save!
+              values = configuration_values || {}
+              values = values.with_indifferent_access if values.is_a?(Hash)
+              # Category edits echo the setup fields without the type's activation field.
+              # Reapplying those defaults would turn a disabled sidebar back on.
+              if !category_matches?(category) || values.empty? || values.key?(CUSTOM_FIELD)
+                category.custom_fields[CUSTOM_FIELD] = true
+                category.save!
 
-              if category.doc_categories_index&.index_topic_id.nil?
-                DocCategories::CategoryIndexManager.call!(
-                  params: {
-                    category_id: category.id,
-                    topic_id: DocCategories::Index::INDEX_TOPIC_ID_DIRECT,
-                  },
-                )
+                if category.doc_categories_index&.index_topic_id.nil?
+                  DocCategories::CategoryIndexManager.call!(
+                    params: {
+                      category_id: category.id,
+                      topic_id: DocCategories::Index::INDEX_TOPIC_ID_DIRECT,
+                    },
+                  )
+                end
+              end
+
+              titles = values[:doc_initial_sections]
+              add_topics = ActiveModel::Type::Boolean.new.cast(values[:doc_include_topics])
+              if titles.present? || add_topics
+                unless guardian.is_admin? && guardian.can_see?(category)
+                  raise Discourse::InvalidAccess
+                end
+                SidebarSetup.new(category, guardian).apply(titles:, add_topics:)
               end
             end
           end
@@ -58,6 +73,22 @@ module DocCategories
 
           def configuration_schema
             {
+              category_settings: {
+                doc_initial_sections: {
+                  default: "",
+                  type: :string,
+                  label: I18n.t("doc_categories.initial_sections"),
+                  show_on_create: false,
+                  show_on_edit: false,
+                },
+                doc_include_topics: {
+                  default: false,
+                  type: :bool,
+                  label: I18n.t("doc_categories.include_topics"),
+                  show_on_create: false,
+                  show_on_edit: false,
+                },
+              },
               category_custom_fields: {
                 CUSTOM_FIELD.to_sym => {
                   default: true,

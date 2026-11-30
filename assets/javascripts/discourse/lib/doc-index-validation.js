@@ -57,6 +57,7 @@ export default function validateDocIndexSections(sections, emptySectionIds) {
       );
     }
     if (
+      !section.title?.trim() &&
       links.length === 0 &&
       !hasChildren &&
       !emptySectionIds?.has(section.id)

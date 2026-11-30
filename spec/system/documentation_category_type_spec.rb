@@ -40,17 +40,89 @@ RSpec.describe "Documentation category type" do
     expect(created_category.reload.doc_categories_index).to be_mode_direct
   end
 
-  it "previews the editor with disabled controls before the category is created" do
+  it "creates initial sections before the category has topics" do
     category_page.visit_new_category
     PageObjects::Components::CategoryTypeCard.new.find_type_card("documentation").click
+    form = PageObjects::Components::FormKit.new(".form-kit")
+    form.field("name").fill_in("Product guides")
     editor.switch_to_doc_index_tab
+    form.field("category_type_settings.doc_initial_sections").fill_in("Installation\nReference")
+    banner.click_save
 
-    expect(page).to have_content(
-      I18n.t("js.doc_categories.category_settings.sidebar_structure_editor.create_category_first"),
+    expect(page).to have_no_current_path(%r{\A/new-category})
+    category = Category.find_by!(name: "Product guides")
+    expect(category.doc_categories_index.sidebar_structure.pluck(:text)).to eq(
+      %w[Installation Reference],
     )
-    expect(page).to have_css(".doc-category-index-tab__mode-trigger[disabled]", text: "Editor")
-    expect(page).to have_button("Add section", disabled: true)
-    expect(page).to have_no_css(".doc-category-index-tab button:not([disabled])")
+  end
+
+  it "offers to include existing topics during conversion" do
+    topic = Fabricate(:topic_with_op, category:)
+    category.update!(topic_count: 1)
+    category_page.visit_general(category)
+    selector = PageObjects::Components::DMenu.new(".category-type-selector")
+    selector.expand
+    selector.option(".category-type-selector__result.--category-type-documentation").click
+    click_button("Add all topics")
+    banner.click_save
+
+    expect(page).to have_css(".edit-category-documentation")
+    expect(category.reload.doc_categories_index.indexed_topic_ids).to contain_exactly(topic.id)
+  end
+
+  it "publishes an admin's topic to a chosen new section" do
+    Fabricate(:doc_categories_index, category:, index_topic_id: -1)
+    category_page.visit(category)
+    category_page.new_topic_button.click
+    composer = PageObjects::Components::Composer.new
+    composer.fill_title("How to install the documentation tools")
+    composer.fill_content("Follow these steps to install the documentation tools.")
+    click_button("Sidebar placement")
+    form = PageObjects::Components::FormKit.new(".d-modal .form-kit")
+    form.field("section").select("new")
+    form.field("title").fill_in("Installation")
+    click_button("Use this choice")
+    expect(page).to have_button("Sidebar section: Installation")
+    composer.create
+    expect(page).to have_current_path(%r{/t/how-to-install-the-documentation-tools/})
+    expect(
+      category
+        .reload
+        .doc_categories_index
+        .sidebar_sections
+        .find_by!(title: "Installation")
+        .sidebar_links
+        .sole
+        .topic
+        .title,
+    ).to eq("How to install the documentation tools")
+  end
+
+  if defined?(DiscourseAi::Completions::Llm)
+    it "asks the author to confirm the suggested section at publish time" do
+      SiteSetting.discourse_ai_enabled = true
+      SiteSetting.ai_default_llm_model = Fabricate(:fake_model).id
+      index = Fabricate(:doc_categories_index, category:, index_topic_id: -1)
+      section = Fabricate(:doc_categories_sidebar_section, index:, title: "Installation")
+      category_page.visit(category)
+      category_page.new_topic_button.click
+      composer = PageObjects::Components::Composer.new
+      composer.fill_title("Install the documentation tools")
+      composer.fill_content("Follow these steps to install the documentation tools.")
+      click_button("Sidebar placement")
+      PageObjects::Components::FormKit.new(".d-modal .form-kit").field("section").select("suggest")
+      click_button("Use this choice")
+      DiscourseAi::Completions::Llm.with_prepared_responses(
+        [{ placements: [{ topic: 0, section: 0 }] }.to_json],
+      ) do
+        composer.create
+        expect(page).to have_content("AI suggests “Installation”")
+        expect(section.sidebar_links).to be_empty
+        click_button("Publish and add to section")
+        expect(page).to have_current_path(%r{/t/install-the-documentation-tools/})
+      end
+      expect(section.sidebar_links.reload.sole.topic.title).to eq("Install the documentation tools")
+    end
   end
 
   it "asks moderators to have an admin enable the plugin" do

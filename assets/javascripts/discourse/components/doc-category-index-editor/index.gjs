@@ -11,7 +11,7 @@ import { schedule } from "@ember/runloop";
 import { service } from "@ember/service";
 import DMenu from "discourse/float-kit/components/d-menu";
 import { bind } from "discourse/lib/decorators";
-import { not, or } from "discourse/truth-helpers";
+import { not } from "discourse/truth-helpers";
 import DButton from "discourse/ui-kit/d-button";
 import DConditionalInElement from "discourse/ui-kit/d-conditional-in-element";
 import DDragHandle from "discourse/ui-kit/d-drag-handle";
@@ -42,6 +42,7 @@ import {
 } from "../../lib/doc-index-unindexed-topics.js";
 import validateDocIndexSections from "../../lib/doc-index-validation.js";
 import { LINK_DRAG_TYPE } from "./link.gjs";
+import OrganizationModal from "./organization-modal.gjs";
 import { IndexEditorSection, SECTION_DRAG_TYPE } from "./section.gjs";
 import UnindexedTopicsModal from "./unindexed-topics-modal.gjs";
 
@@ -143,6 +144,7 @@ export default class DocCategoryIndexEditor extends Component {
   @service a11y;
   @service dialog;
   @service modal;
+  @service siteSettings;
   @service toasts;
 
   @tracked sections = trackedArray(this.#initSections());
@@ -596,6 +598,36 @@ export default class DocCategoryIndexEditor extends Component {
       this.#moveItems(selected, targetSection, targetLink, isAbove);
     }
     this.batchDragEnd();
+  }
+
+  @action
+  organize(mode, closeMenu) {
+    if (typeof closeMenu === "function") {
+      closeMenu();
+    }
+    this.modal.show(OrganizationModal, { model: { editor: this, mode } });
+  }
+
+  applyOrganization(mode, groups) {
+    this.dismissLastAddition();
+    for (const group of groups) {
+      if (mode === "views") {
+        group.items.splice(0, group.items.length, ...group.order);
+      } else if (group.links) {
+        this.#moveItems(group.links, group.section);
+      } else {
+        const section =
+          group.section ||
+          trackedObject({ title: group.label, items: trackedArray([]) });
+        if (!group.section) {
+          this.sections.push(section);
+        }
+        section.items.push(
+          ...group.topics.map((topic) => this.#topicToLink(topic))
+        );
+      }
+    }
+    this._saveToTransientData();
   }
 
   @action
@@ -1270,16 +1302,43 @@ export default class DocCategoryIndexEditor extends Component {
               @label="doc_categories.category_settings.sidebar_structure_editor.batch_edit"
             />
             <DMenu
-              @disabled={{@isPreview}}
+              @disabled={{this.editingCount}}
               @identifier="index-options-menu"
               @placement="bottom-end"
               @triggerClass="btn-default doc-category-index-editor__options-trigger"
             >
               <:trigger>
                 {{icon "wrench"}}
+                {{i18n "doc_categories.organize.menu"}}
               </:trigger>
               <:content as |menuArgs|>
                 <DDropdownMenu as |dropdown|>
+                  {{#if this.siteSettings.discourse_ai_enabled}}
+                    <dropdown.item>
+                      <DButton
+                        class="btn-transparent"
+                        @action={{fn this.organize "sections" menuArgs.close}}
+                        @disabled={{this.sectionLimitReached}}
+                        @label="doc_categories.organize.sections"
+                      />
+                    </dropdown.item>
+                    <dropdown.item>
+                      <DButton
+                        class="btn-transparent"
+                        @action={{fn this.organize "placements" menuArgs.close}}
+                        @disabled={{not this.sections.length}}
+                        @label="doc_categories.organize.placements"
+                      />
+                    </dropdown.item>
+                  {{/if}}
+                  <dropdown.item>
+                    <DButton
+                      class="btn-transparent"
+                      @action={{fn this.organize "views" menuArgs.close}}
+                      @disabled={{not this.sections.length}}
+                      @label="doc_categories.organize.views"
+                    />
+                  </dropdown.item>
                   <dropdown.item>
                     <DButton
                       class="btn-transparent doc-category-index-editor__clear-index-btn"
@@ -1370,6 +1429,11 @@ export default class DocCategoryIndexEditor extends Component {
             @action={{this.reviewUnindexedTopics}}
             @label="doc_categories.category_settings.sidebar_structure_editor.unindexed_topics.review"
           />
+          <DButton
+            class="btn-default btn-small"
+            @action={{fn this.organize "add_all"}}
+            @label="doc_categories.setup.add_all"
+          />
         </div>
       {{/if}}
 
@@ -1390,14 +1454,8 @@ export default class DocCategoryIndexEditor extends Component {
           >
             <:empty>
               <DEmptyState
-                @body={{if
-                  @isPreview
-                  (i18n
-                    "doc_categories.category_settings.sidebar_structure_editor.create_category_first"
-                  )
-                  (i18n
-                    "doc_categories.category_settings.sidebar_structure_editor.empty"
-                  )
+                @body={{i18n
+                  "doc_categories.category_settings.sidebar_structure_editor.empty"
                 }}
               />
             </:empty>
@@ -1424,7 +1482,7 @@ export default class DocCategoryIndexEditor extends Component {
             <DButton
               class="btn-default btn-small"
               @action={{fn this.addSection null}}
-              @disabled={{or @isPreview this.sectionLimitReached}}
+              @disabled={{this.sectionLimitReached}}
               @icon="plus"
               @label="doc_categories.category_settings.sidebar_structure_editor.add_section"
             />

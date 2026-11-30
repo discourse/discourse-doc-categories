@@ -68,6 +68,7 @@ after_initialize do
   register_preloaded_category_custom_fields(documentation_field)
 
   reloadable_patch do
+    Topic.prepend ::DocCategories::Initializers::PlaceNewTopic::TopicPlacement
     Category.prepend ::DocCategories::Initializers::CategoryExtension
     CategoriesController.prepend ::DocCategories::Initializers::AddCategoryExtensions::CategoryUpdatePermissions
     register_category_type(DocCategories::Categories::Types::Documentation)

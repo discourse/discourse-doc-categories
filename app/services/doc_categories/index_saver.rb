@@ -126,7 +126,7 @@ module DocCategories
             item[:type] == "section" ? build_section(item) : build_link(item)
           end
 
-        return if items.blank? && !auto_index
+        return if items.blank? && !auto_index && !(title.present? && section_items(section).empty?)
 
         { title:, items:, auto_index: }
       end

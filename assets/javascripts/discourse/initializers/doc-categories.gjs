@@ -1,10 +1,13 @@
 import { schedule } from "@ember/runloop";
 import { withPluginApi } from "discourse/lib/plugin-api";
 import DiscourseURL from "discourse/lib/url";
+import { i18n } from "discourse-i18n";
+import ComposerSidebarPlacement from "../components/composer-sidebar-placement.gjs";
 import DocCategoryIndexSettings from "../components/doc-category-index-settings.gjs";
 import DocCategorySettingsForm from "../components/doc-category-settings-form.gjs";
 import DocSimpleModeToggle from "../components/doc-simple-mode-toggle.gjs";
 import DocUpdatedHeaderCell from "../components/doc-updated-header-cell.gjs";
+import { preparePlacement } from "../lib/composer-placement.js";
 import DocCategorySidebarPanel from "../lib/doc-category-sidebar-panel.js";
 import {
   attachNewPostInterceptor,
@@ -20,6 +23,53 @@ export default {
     const siteSettings = container.lookup("service:site-settings");
 
     withPluginApi((api) => {
+      if (api.getCurrentUser()?.admin) {
+        api.renderInOutlet("composer-fields-below", ComposerSidebarPlacement);
+        api.addModelField("composer", "docSidebarChoice");
+        api.serializeToDraft("docSidebarChoice");
+        api.serializeOnCreate("doc_sidebar_section_id", "docSidebarSectionId");
+        api.serializeOnCreate(
+          "doc_sidebar_new_section",
+          "docSidebarNewSection"
+        );
+        api.composerBeforeSave(function () {
+          return this._super(...arguments).then(() =>
+            preparePlacement(this, container)
+          );
+        });
+        api.onAppEvent("topic:created", (_post, composer) =>
+          composer.set("docSidebarChoice", null)
+        );
+      }
+      api.registerOnBeforeCategoryTypesChange(
+        async ({ nextTypes, previousTypes, category, form }) => {
+          if (
+            !api.getCurrentUser()?.admin ||
+            !category.id ||
+            category.categoryTypes?.documentation ||
+            category.doc_index_topic_id > 0 ||
+            !category.topic_count
+          ) {
+            return true;
+          }
+          const includesDocs = (types) =>
+            types.some((type) => type.id === "documentation");
+          if (includesDocs(nextTypes) !== includesDocs(previousTypes)) {
+            const addTopics =
+              includesDocs(nextTypes) &&
+              (await container.lookup("service:dialog").confirm({
+                message: i18n("doc_categories.setup.include_topics"),
+                confirmButtonLabel: "doc_categories.setup.add_all",
+                cancelButtonLabel: "doc_categories.setup.later",
+              }));
+            await form.set(
+              "category_type_settings.doc_include_topics",
+              !!addTopics
+            );
+          }
+          return true;
+        }
+      );
       api.registerCategorySaveProperty("doc_index_topic_id");
       api.registerCategorySaveProperty("doc_index_sections");
       api.renderInOutlet(

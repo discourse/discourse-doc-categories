@@ -175,7 +175,13 @@ module DocCategories
             data = serialize_link(link, topics_by_href, nested: children.present?)
             [link.position, data] if data
           end
-        next if children.empty? && links.empty? && !section.auto_index? && !include_empty
+        planned_section =
+          mode_direct? && section.title.present? && section.sidebar_links.empty? &&
+            sections.fetch(section.id, []).empty?
+        if children.empty? && links.empty? && !section.auto_index? && !include_empty &&
+             !planned_section
+          next
+        end
 
         data =
           SidebarSectionSerializer.new(section, root: false, links:, children:, nested:).as_json

@@ -6,7 +6,6 @@ import didInsert from "@ember/render-modifiers/modifiers/did-insert";
 import { service } from "@ember/service";
 import { trustHTML } from "@ember/template";
 import TopicChooser from "discourse/select-kit/components/topic-chooser";
-import { and, not, or } from "discourse/truth-helpers";
 import { i18n } from "discourse-i18n";
 import DocIndexModeState from "../lib/doc-index-mode-state.js";
 import DocCategoryIndexEditor from "./doc-category-index-editor/index.gjs";
@@ -39,10 +38,6 @@ export default class DocCategoryIndexTab extends Component {
 
   constructor() {
     super(...arguments);
-    if (this.isPreview) {
-      return;
-    }
-
     this.#savedFormValues = Object.fromEntries(
       INDEX_FIELDS.map((name) => [name, this.args.transientData?.[name]])
     );
@@ -79,22 +74,7 @@ export default class DocCategoryIndexTab extends Component {
 
   willDestroy() {
     super.willDestroy();
-    if (!this.isPreview) {
-      this.router.off("routeWillChange", this.checkUnsavedIndex);
-    }
-  }
-
-  get isPreview() {
-    return !this.args.category.id;
-  }
-
-  get currentModeLabel() {
-    if (this.isPreview) {
-      return i18n(
-        "doc_categories.category_settings.sidebar_structure_editor.mode_direct"
-      );
-    }
-    return this.modeState.currentModeLabel;
+    this.router.off("routeWillChange", this.checkUnsavedIndex);
   }
 
   get showEditorOption() {
@@ -174,14 +154,12 @@ export default class DocCategoryIndexTab extends Component {
   <template>
     <fieldset
       class="doc-category-index-tab"
-      disabled={{this.isPreview}}
       {{didInsert this.modeState.loadIndexTopic}}
     >
       <div class="doc-category-index-tab__header">
         <div class="doc-category-index-tab__mode-selector">
           <DocIndexModeSelector
-            @currentModeLabel={{this.currentModeLabel}}
-            @disabled={{this.isPreview}}
+            @currentModeLabel={{this.modeState.currentModeLabel}}
             @onSwitchToDirect={{this.modeState.switchToDirectMode}}
             @onSwitchToNone={{this.modeState.switchToNoneMode}}
             @onSwitchToTopic={{this.modeState.switchToTopicMode}}
@@ -194,7 +172,7 @@ export default class DocCategoryIndexTab extends Component {
         ></div>
       </div>
 
-      {{#if (and (not this.isPreview) this.modeState.isNoneMode)}}
+      {{#if this.modeState.isNoneMode}}
         <p class="doc-category-index-tab__none-help">
           {{#if this.modeState.inheritedIndexCategory}}
             {{i18n
@@ -230,15 +208,14 @@ export default class DocCategoryIndexTab extends Component {
         </div>
       {{/if}}
 
-      {{#if (or this.isPreview this.modeState.isDirectMode)}}
+      {{#if this.modeState.isDirectMode}}
         <DocCategoryIndexEditor
           @category={{this.modeState.category}}
           @categoryId={{this.modeState.category.id}}
           @form={{@form}}
           @indexData={{this.modeState.indexData}}
-          @isPreview={{this.isPreview}}
           @onRegisterEditor={{this.registerEditor}}
-          @registerAfterReset={{unless this.isPreview @registerAfterReset}}
+          @registerAfterReset={{@registerAfterReset}}
           @toolbarElement={{this.toolbarElement}}
           @transientData={{@transientData}}
         />
