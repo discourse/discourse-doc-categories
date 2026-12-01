@@ -7,6 +7,33 @@ module DocCategories
       @guardian = guardian
     end
 
+    def find_or_create_section(title)
+      unless title.is_a?(String) && title.strip.size.between?(1, SidebarSection::MAX_TITLE_LENGTH)
+        raise Discourse::InvalidParameters.new(:title)
+      end
+      title = title.strip
+      @category.with_lock do
+        raise Discourse::InvalidAccess unless @guardian.is_admin? && @guardian.can_see?(@category)
+        index = @category.doc_categories_index
+        unless index&.mode_direct?
+          raise Discourse::InvalidParameters.new(
+                  I18n.t("doc_categories.errors.index_editor_unavailable"),
+                )
+        end
+        roots = index.sidebar_sections.where(parent_section_id: nil)
+        existing = roots.where("LOWER(title) = LOWER(?)", title).first
+        return existing, false if existing
+
+        add_section(title, [])
+        [roots.find_by!(title:), true]
+      end
+    rescue Service::Base::Failure => error
+      reason = error.context["result.step.prepare_patch"]&.error
+      raise Discourse::InvalidParameters.new(
+              reason || I18n.t("doc_categories.errors.index_patch_failed"),
+            )
+    end
+
     # Called inside Documentation.configure_category's category lock and transaction.
     def apply(titles:, add_topics:)
       index = @category.reload.doc_categories_index

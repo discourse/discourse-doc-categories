@@ -7,6 +7,9 @@ RSpec.describe "Documentation category type" do
   let(:banner) { PageObjects::Components::AdminChangesBanner.new }
   let(:category_page) { PageObjects::Pages::Category.new }
   let(:editor) { PageObjects::Components::DocIndexEditor.new }
+  let(:section_chooser) do
+    PageObjects::Components::SelectKit.new(".composer-fields .doc-composer-placement__chooser")
+  end
 
   before do
     SiteSetting.doc_categories_enabled = true
@@ -77,13 +80,27 @@ RSpec.describe "Documentation category type" do
     composer = PageObjects::Components::Composer.new
     composer.fill_title("How to install the documentation tools")
     composer.fill_content("Follow these steps to install the documentation tools.")
-    within(".composer-fields") do
-      expect(page).to have_select("Sidebar placement", selected: "Organize later")
-      select "Create a section", from: "Sidebar placement"
-    end
-    composer.create
-    expect(page).to have_text("Enter a name for the new section.")
-    fill_in "Section name", with: "Installation"
+    expect(section_chooser).to have_selected_name("Optional section")
+    section_chooser.expand
+    section_chooser.search("Installation")
+    expect(section_chooser.component).to have_content(
+      I18n.t("js.select_kit.create", content: "Installation"),
+    )
+    section_chooser.press_enter_in_filter
+    expect(section_chooser).to have_selected_name("Installation")
+    section_chooser.expand
+    section_chooser.select_row_by_name("Optional section")
+    expect(section_chooser).to have_selected_name("Optional section")
+    section_chooser.expand
+    section_chooser.select_row_by_name("Installation")
+    expect(
+      category
+        .reload
+        .doc_categories_index
+        .sidebar_sections
+        .find_by!(title: "Installation")
+        .sidebar_links,
+    ).to be_empty
     composer.create
     expect(page).to have_current_path(%r{/t/how-to-install-the-documentation-tools/})
     expect(
@@ -108,12 +125,23 @@ RSpec.describe "Documentation category type" do
     composer = PageObjects::Components::Composer.new
     composer.fill_title("A reference for workspace settings")
     composer.fill_content("Use this reference to configure your workspace settings.")
-    within(".composer-fields") do
-      select "Create a section", from: "Sidebar placement"
-      select "Organize later", from: "Sidebar placement"
-      expect(page).to have_no_field("Section name")
-      select section.title, from: "Sidebar placement"
+    section_chooser.expand
+    section_chooser.search("reference")
+    expect(section_chooser).to have_option_name(section.title)
+    expect(section_chooser).to have_no_option_name("reference")
+    section_chooser.select_row_by_name(section.title)
+    section_chooser.expand
+    section_chooser.search("Unused name")
+    section_chooser.collapse_with_escape
+    expect(section_chooser).to have_selected_name(section.title)
+    expect(index.sidebar_sections.pluck(:title)).to eq([section.title])
+    stub_const(DocCategories::Index, :MAX_SECTIONS, 1) do
+      section_chooser.expand
+      section_chooser.search("Another section")
+      section_chooser.select_row_by_name("Another section")
+      expect(page).to have_content(I18n.t("doc_categories.errors.too_many_sections", max: 1))
     end
+    expect(section_chooser).to have_selected_name(section.title)
     composer.create
     expect(page).to have_current_path(%r{/t/a-reference-for-workspace-settings/})
     expect(section.sidebar_links.sole.topic.title).to eq("A reference for workspace settings")
@@ -130,7 +158,8 @@ RSpec.describe "Documentation category type" do
       composer = PageObjects::Components::Composer.new
       composer.fill_title("Install the documentation tools")
       composer.fill_content("Follow these steps to install the documentation tools.")
-      within(".composer-fields") { select "Ask AI when I publish", from: "Sidebar placement" }
+      section_chooser.expand
+      section_chooser.select_row_by_name("Ask AI when I publish")
       DiscourseAi::Completions::Llm.with_prepared_responses(
         [{ placements: [{ topic: 0, section: 0 }] }.to_json],
       ) do

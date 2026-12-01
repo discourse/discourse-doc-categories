@@ -31,6 +31,22 @@ module ::DocCategories
       end
     end
 
+    def create_section
+      section, created =
+        SidebarSetup.new(@category, guardian).find_or_create_section(params.require(:title))
+      data =
+        if created
+          SidebarSectionSerializer.new(section, root: false, links: [], children: []).as_json
+        else
+          section
+            .index
+            .sidebar_structure(include_empty: true)
+            .find { |entry| entry[:id] == section.id }
+        end
+      raise Discourse::NotFound unless data
+      render json: { section: data }, status: created ? :created : :ok
+    end
+
     def suggestions
       unless SidebarSuggestions.available?
         return(

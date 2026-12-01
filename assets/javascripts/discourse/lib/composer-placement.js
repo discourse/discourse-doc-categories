@@ -13,6 +13,9 @@ export function canPlaceTopic(model, currentUser, settings) {
 
 export function placementChoice(model) {
   const choice = model.docSidebarChoice;
+  if (choice?.id === "new" && !choice.title?.trim()) {
+    return null;
+  }
   return choice?.categoryId === model.categoryId ? choice : null;
 }
 

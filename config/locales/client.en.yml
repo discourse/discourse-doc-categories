@@ -14,10 +14,8 @@ en:
   js:
     doc_categories:
       placement:
-        title: "Sidebar placement"
-        new: "Create a section"
-        name: "Section name"
-        name_required: "Enter a name for the new section."
+        optional: "Optional section"
+        creating: "Creating section…"
         suggest: "Ask AI when I publish"
         confirm: "AI suggests “%{section}” for this topic. Add it there when publishing?"
         publish_in_section: "Publish and add to section"

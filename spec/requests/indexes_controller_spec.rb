@@ -3,6 +3,59 @@
 RSpec.describe ::DocCategories::IndexesController do
   before { SiteSetting.doc_categories_enabled = true }
 
+  describe "#create_section" do
+    fab!(:category)
+    fab!(:admin)
+    let(:path) { "/doc-categories/indexes/#{category.id}/sections.json" }
+
+    before do
+      SiteSetting.doc_categories_index_editor = true
+      sign_in(admin)
+    end
+
+    it "returns the saved root section and reuses it on retry" do
+      index = Fabricate(:doc_categories_index, category:, index_topic_id: -1)
+      parent = Fabricate(:doc_categories_sidebar_section, index:, title: "Guides")
+      Fabricate(:doc_categories_sidebar_section, index:, parent_section: parent, title: "Setup")
+
+      post path, params: { title: " Setup " }
+      expect(response).to have_http_status(:created)
+      section = index.sidebar_sections.where(parent_section_id: nil).find_by!(title: "Setup")
+      payload = { "section" => { "id" => section.id, "text" => "Setup", "links" => [] } }
+      expect(response.parsed_body).to eq(payload)
+      expect { post path, params: { title: "setup" } }.not_to change(
+        DocCategories::SidebarSection,
+        :count,
+      )
+      expect(response).to have_http_status(:ok)
+      expect(response.parsed_body).to eq(payload)
+    end
+
+    it "requires a visual index and a site admin" do
+      post path, params: { title: "Setup" }
+      expect(response).to have_http_status(:bad_request)
+      expect(category.reload.doc_categories_index).to be_nil
+
+      index = Fabricate(:doc_categories_index, category:, index_topic_id: -1)
+      sign_in(Fabricate(:user))
+      post path, params: { title: "Setup" }
+      expect(response).to have_http_status(:forbidden)
+      expect(index.sidebar_sections).to be_empty
+    end
+
+    it "keeps the index intact when the title is invalid or the sidebar is full" do
+      index = Fabricate(:doc_categories_index, category:, index_topic_id: -1)
+      post path, params: { title: "x" * (DocCategories::SidebarSection::MAX_TITLE_LENGTH + 1) }
+      expect(response).to have_http_status(:bad_request)
+      stub_const(DocCategories::Index, :MAX_SECTIONS, 0) { post path, params: { title: "Setup" } }
+      expect(response).to have_http_status(:bad_request)
+      expect(response.parsed_body.fetch("errors").join).to include(
+        I18n.t("doc_categories.errors.too_many_sections", max: 0),
+      )
+      expect(index.sidebar_sections).to be_empty
+    end
+  end
+
   describe "#unindexed_topics" do
     fab!(:admin)
     fab!(:category, :category_with_definition)
