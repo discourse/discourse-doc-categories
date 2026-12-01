@@ -15,12 +15,10 @@ en:
     doc_categories:
       placement:
         title: "Sidebar placement"
-        section: "Add topic to section"
-        selected: "Sidebar section: %{section}"
         new: "Create a section"
         name: "Section name"
+        name_required: "Enter a name for the new section."
         suggest: "Ask AI when I publish"
-        use: "Use this choice"
         confirm: "AI suggests “%{section}” for this topic. Add it there when publishing?"
         publish_in_section: "Publish and add to section"
         publish_only: "Publish without adding"

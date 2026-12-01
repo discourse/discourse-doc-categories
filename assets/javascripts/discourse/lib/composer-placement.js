@@ -11,6 +11,11 @@ export function canPlaceTopic(model, currentUser, settings) {
   );
 }
 
+export function placementChoice(model) {
+  const choice = model.docSidebarChoice;
+  return choice?.categoryId === model.categoryId ? choice : null;
+}
+
 export function sectionOptions(sections, parents = []) {
   return (sections ?? []).flatMap((section) => {
     const path = [
@@ -44,12 +49,12 @@ export async function preparePlacement(model, container) {
   ) {
     return;
   }
-  const choice = model.docSidebarChoice;
-  if (!choice || choice.categoryId !== model.categoryId) {
+  const choice = placementChoice(model);
+  if (!choice) {
     return;
   }
   if (choice.id === "new") {
-    model.set("docSidebarNewSection", choice.title);
+    model.set("docSidebarNewSection", choice.title.trim());
   } else if (choice.id === "suggest") {
     const options = sectionOptions(model.category.doc_category_index);
     const dialog = container.lookup("service:dialog");

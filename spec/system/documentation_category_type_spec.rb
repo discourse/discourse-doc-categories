@@ -77,12 +77,13 @@ RSpec.describe "Documentation category type" do
     composer = PageObjects::Components::Composer.new
     composer.fill_title("How to install the documentation tools")
     composer.fill_content("Follow these steps to install the documentation tools.")
-    click_button("Sidebar placement")
-    form = PageObjects::Components::FormKit.new(".d-modal .form-kit")
-    form.field("section").select("new")
-    form.field("title").fill_in("Installation")
-    click_button("Use this choice")
-    expect(page).to have_button("Sidebar section: Installation")
+    within(".composer-fields") do
+      expect(page).to have_select("Sidebar placement", selected: "Organize later")
+      select "Create a section", from: "Sidebar placement"
+    end
+    composer.create
+    expect(page).to have_text("Enter a name for the new section.")
+    fill_in "Section name", with: "Installation"
     composer.create
     expect(page).to have_current_path(%r{/t/how-to-install-the-documentation-tools/})
     expect(
@@ -98,6 +99,26 @@ RSpec.describe "Documentation category type" do
     ).to eq("How to install the documentation tools")
   end
 
+  it "lets an admin choose an existing sidebar section inline" do
+    SiteSetting.enable_composer_redesign = false
+    index = Fabricate(:doc_categories_index, category:, index_topic_id: -1)
+    section = Fabricate(:doc_categories_sidebar_section, index:, title: "Reference")
+    category_page.visit(category)
+    category_page.new_topic_button.click
+    composer = PageObjects::Components::Composer.new
+    composer.fill_title("A reference for workspace settings")
+    composer.fill_content("Use this reference to configure your workspace settings.")
+    within(".composer-fields") do
+      select "Create a section", from: "Sidebar placement"
+      select "Organize later", from: "Sidebar placement"
+      expect(page).to have_no_field("Section name")
+      select section.title, from: "Sidebar placement"
+    end
+    composer.create
+    expect(page).to have_current_path(%r{/t/a-reference-for-workspace-settings/})
+    expect(section.sidebar_links.sole.topic.title).to eq("A reference for workspace settings")
+  end
+
   if defined?(DiscourseAi::Completions::Llm)
     it "asks the author to confirm the suggested section at publish time" do
       SiteSetting.discourse_ai_enabled = true
@@ -109,9 +130,7 @@ RSpec.describe "Documentation category type" do
       composer = PageObjects::Components::Composer.new
       composer.fill_title("Install the documentation tools")
       composer.fill_content("Follow these steps to install the documentation tools.")
-      click_button("Sidebar placement")
-      PageObjects::Components::FormKit.new(".d-modal .form-kit").field("section").select("suggest")
-      click_button("Use this choice")
+      within(".composer-fields") { select "Ask AI when I publish", from: "Sidebar placement" }
       DiscourseAi::Completions::Llm.with_prepared_responses(
         [{ placements: [{ topic: 0, section: 0 }] }.to_json],
       ) do

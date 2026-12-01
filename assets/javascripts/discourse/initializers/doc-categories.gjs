@@ -7,7 +7,11 @@ import DocCategoryIndexSettings from "../components/doc-category-index-settings.
 import DocCategorySettingsForm from "../components/doc-category-settings-form.gjs";
 import DocSimpleModeToggle from "../components/doc-simple-mode-toggle.gjs";
 import DocUpdatedHeaderCell from "../components/doc-updated-header-cell.gjs";
-import { preparePlacement } from "../lib/composer-placement.js";
+import {
+  canPlaceTopic,
+  placementChoice,
+  preparePlacement,
+} from "../lib/composer-placement.js";
 import DocCategorySidebarPanel from "../lib/doc-category-sidebar-panel.js";
 import {
   attachNewPostInterceptor,
@@ -23,14 +27,25 @@ export default {
     const siteSettings = container.lookup("service:site-settings");
 
     withPluginApi((api) => {
-      if (api.getCurrentUser()?.admin) {
-        api.renderInOutlet("composer-fields-below", ComposerSidebarPlacement);
+      const currentUser = api.getCurrentUser();
+      if (currentUser?.admin) {
+        api.renderInOutlet("composer-fields", ComposerSidebarPlacement);
         api.addModelField("composer", "docSidebarChoice");
         api.serializeToDraft("docSidebarChoice");
         api.serializeOnCreate("doc_sidebar_section_id", "docSidebarSectionId");
         api.serializeOnCreate(
           "doc_sidebar_new_section",
           "docSidebarNewSection"
+        );
+        api.registerValueTransformer(
+          "composer-service-cannot-submit-post",
+          ({ value, context: { model } }) => {
+            if (value || !canPlaceTopic(model, currentUser, siteSettings)) {
+              return value;
+            }
+            const choice = placementChoice(model);
+            return choice?.id === "new" && !choice.title?.trim();
+          }
         );
         api.composerBeforeSave(function () {
           return this._super(...arguments).then(() =>
