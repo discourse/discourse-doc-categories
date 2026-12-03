@@ -119,7 +119,7 @@ RSpec.describe "Documentation sidebar organization" do
       expect {
         put path, params: { post: { raw: "x", doc_sidebar_placement: placement } }
       }.not_to change(index.sidebar_sections, :count)
-      expect(response).to have_http_status(:unprocessable_entity)
+      expect(response.status).to eq(422)
       put path, params: { post: { raw: topic.first_post.raw, doc_sidebar_placement: placement } }
       expect(response).to be_successful
       created = index.sidebar_sections.find_by!(title: "New guides")
@@ -192,7 +192,7 @@ RSpec.describe "Documentation sidebar organization" do
              topic_ids: [topic.id],
            },
            as: :json
-      expect(response).to have_http_status(:unprocessable_entity)
+      expect(response.status).to eq(422)
       expect(response.parsed_body.fetch("errors")).to eq(
         [I18n.t("doc_categories.errors.ai_unavailable")],
       )
@@ -257,7 +257,7 @@ RSpec.describe "Documentation sidebar organization" do
              topic_ids: [topic.id],
            },
            as: :json
-      expect(response).to have_http_status(:unprocessable_entity)
+      expect(response.status).to eq(422)
       expect(response.parsed_body.fetch("error_type")).to eq("context_too_large")
     end
 
