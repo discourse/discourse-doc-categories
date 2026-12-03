@@ -598,17 +598,6 @@ export class IndexEditorSection extends Component {
                         @label="doc_categories.category_settings.sidebar_structure_editor.add_menu.link"
                       />
                     </dropdown.item>
-                    {{#if @onReviewUnindexedTopics}}
-                      <dropdown.divider />
-                      <dropdown.item>
-                        <DButton
-                          class="btn-transparent doc-category-index-editor__review-section-topics"
-                          @action={{fn this.reviewUnindexedTopics menu.close}}
-                          @icon="list-check"
-                          @label="doc_categories.category_settings.sidebar_structure_editor.add_missing_topics"
-                        />
-                      </dropdown.item>
-                    {{/if}}
                     {{#if (@canAddChild @section)}}
                       <dropdown.item>
                         <DButton
@@ -617,6 +606,17 @@ export class IndexEditorSection extends Component {
                           @disabled={{@sectionLimitReached}}
                           @icon="folder"
                           @label="doc_categories.category_settings.sidebar_structure_editor.add_menu.subsection"
+                        />
+                      </dropdown.item>
+                    {{/if}}
+                    {{#if @onReviewUnindexedTopics}}
+                      <dropdown.divider />
+                      <dropdown.item>
+                        <DButton
+                          class="btn-transparent doc-category-index-editor__review-section-topics"
+                          @action={{fn this.reviewUnindexedTopics menu.close}}
+                          @icon="list-check"
+                          @label="doc_categories.category_settings.sidebar_structure_editor.add_missing_topics"
                         />
                       </dropdown.item>
                     {{/if}}
