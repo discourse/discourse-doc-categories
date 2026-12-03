@@ -72,11 +72,11 @@ module(
       const editor = await renderEditor([
         { text: "Full", links: links(MAX_LINKS_PER_SECTION) },
       ]);
-      const add =
-        ".doc-category-index-editor__section-actions .d-combo-button-button";
-      const menu =
-        ".doc-category-index-editor__section-actions .d-combo-button-menu";
-      assert.dom(add).isDisabled();
+      const menu = ".section-add-menu-trigger";
+      const topic =
+        ".section-add-menu-content .doc-category-index-editor__add-topic";
+      const link =
+        ".section-add-menu-content .doc-category-index-editor__add-link";
       assert
         .dom(
           ".doc-category-index-editor__section-actions .doc-category-index-editor__capacity-message"
@@ -85,17 +85,21 @@ module(
           i18n(`${PREFIX}.link_limit`, { count: MAX_LINKS_PER_SECTION })
         );
       await click(menu);
-      assert.dom(".fk-d-menu__inner-content button", document).isDisabled();
+      assert.dom(topic, document).isDisabled();
+      assert.dom(link, document).isDisabled();
 
       editor.sections[0].items.pop();
       await settled();
-      assert.dom(add).isEnabled();
-      await click(".fk-d-menu__inner-content button");
+      assert.dom(topic, document).isEnabled();
+      assert.dom(link, document).isEnabled();
+      await click(link);
       assert.strictEqual(
         editor.sections[0].items.length,
         MAX_LINKS_PER_SECTION
       );
-      assert.dom(add).isDisabled();
+      await click(menu);
+      assert.dom(topic, document).isDisabled();
+      assert.dom(link, document).isDisabled();
     });
 
     test("a batch move refuses overflow atomically but permits reordering a full section", async function (assert) {

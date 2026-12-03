@@ -56,6 +56,10 @@ end
 require_relative "lib/doc_categories/engine"
 
 after_initialize do
+  register_preloaded_data("sidebar_suggestions_available") do |guardian|
+    guardian.is_admin? && DocCategories::SidebarSuggestions.available?
+  end
+
   # legacy docs
   add_to_serializer(
     :site,
@@ -69,6 +73,7 @@ after_initialize do
 
   reloadable_patch do
     Topic.prepend ::DocCategories::Initializers::PlaceNewTopic::TopicPlacement
+    PostsController.prepend ::DocCategories::EditTopicPlacement
     Category.prepend ::DocCategories::Initializers::CategoryExtension
     CategoriesController.prepend ::DocCategories::Initializers::AddCategoryExtensions::CategoryUpdatePermissions
     register_category_type(DocCategories::Categories::Types::Documentation)

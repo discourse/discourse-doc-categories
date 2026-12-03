@@ -7,7 +7,7 @@ module DocCategories
       @guardian = guardian
     end
 
-    def find_or_create_section(title)
+    def find_or_create_section(title, topic_ids: [])
       unless title.is_a?(String) && title.strip.size.between?(1, SidebarSection::MAX_TITLE_LENGTH)
         raise Discourse::InvalidParameters.new(:title)
       end
@@ -22,9 +22,14 @@ module DocCategories
         end
         roots = index.sidebar_sections.where(parent_section_id: nil)
         existing = roots.where("LOWER(title) = LOWER(?)", title).first
+        if existing && existing.sidebar_links.size >= Index::MAX_LINKS_PER_SECTION
+          raise Discourse::InvalidParameters.new(
+                  I18n.t("doc_categories.errors.too_many_links", max: Index::MAX_LINKS_PER_SECTION),
+                )
+        end
         return existing, false if existing
 
-        add_section(title, [])
+        add_section(title, topic_ids)
         [roots.find_by!(title:), true]
       end
     rescue Service::Base::Failure => error
@@ -32,6 +37,51 @@ module DocCategories
       raise Discourse::InvalidParameters.new(
               reason || I18n.t("doc_categories.errors.index_patch_failed"),
             )
+    end
+
+    # The post update owns the category lock so a rejected edit also rolls back its placement.
+    def place_edited_topic(topic, from_section_id:, section_id:, new_section:)
+      raise Discourse::InvalidAccess unless @guardian.is_admin? && @guardian.can_see?(@category)
+      index = @category.doc_categories_index
+      unless index&.mode_direct? && topic.category_id == @category.id &&
+               TopicEligibility.visible_topics(@category.id, @guardian).exists?(id: topic.id)
+        raise Discourse::InvalidParameters.new(
+                I18n.t("doc_categories.errors.index_editor_unavailable"),
+              )
+      end
+      if (new_section.present? && section_id.present?) ||
+           [from_section_id, section_id].any? { |id|
+             id.present? && !/\A[1-9]\d*\z/.match?(id.to_s)
+           }
+        raise Discourse::InvalidParameters.new(:doc_sidebar_placement)
+      end
+
+      links =
+        SidebarLink
+          .where(sidebar_section: index.sidebar_sections.reorder(nil))
+          .targeting_topics([topic.id])
+          .order(:position)
+          .to_a
+      source = links.find { |link| link.sidebar_section_id.to_s == from_section_id.to_s }
+      destination =
+        if new_section.present?
+          find_or_create_section(new_section).first
+        elsif section_id.present?
+          index.sidebar_sections.find(section_id)
+        end
+      existing = destination && links.find { |link| link.sidebar_section_id == destination.id }
+      return if existing && (!source || source == existing)
+      return if !destination && links.empty?
+      if !source && (from_section_id.present? || links.any?)
+        raise Discourse::InvalidParameters.new(I18n.t("doc_categories.errors.index_patch_conflict"))
+      end
+
+      if destination && !existing
+        append_link(source || SidebarLink.new(topic:, href: topic.relative_url), destination)
+      else
+        source.destroy!
+      end
+      Action::PublishSidebarChanges.call(category_ids: [@category.id])
     end
 
     # Called inside Documentation.configure_category's category lock and transaction.
@@ -81,6 +131,19 @@ module DocCategories
     end
 
     private
+
+    def append_link(link, section)
+      if section.sidebar_links.count >= Index::MAX_LINKS_PER_SECTION
+        raise Discourse::InvalidParameters.new(
+                I18n.t("doc_categories.errors.too_many_links", max: Index::MAX_LINKS_PER_SECTION),
+              )
+      end
+      last_link = section.sidebar_links.maximum(:position)
+      last_section =
+        section.index.sidebar_sections.where(parent_section: section).maximum(:position)
+      position = ([last_link, last_section].compact.max || -1) + 1
+      link.update!(sidebar_section: section, position:, auto_indexed: false)
+    end
 
     def add_section(title, topic_ids)
       IndexPatcher.call!(

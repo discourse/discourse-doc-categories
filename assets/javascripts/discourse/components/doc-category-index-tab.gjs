@@ -1,5 +1,5 @@
 import Component from "@glimmer/component";
-import { tracked } from "@glimmer/tracking";
+import { cached, tracked } from "@glimmer/tracking";
 import { hash } from "@ember/helper";
 import { action } from "@ember/object";
 import didInsert from "@ember/render-modifiers/modifiers/did-insert";
@@ -8,17 +8,20 @@ import { trustHTML } from "@ember/template";
 import TopicChooser from "discourse/select-kit/components/topic-chooser";
 import { i18n } from "discourse-i18n";
 import DocIndexModeState from "../lib/doc-index-mode-state.js";
+import { hasSidebarLinks } from "../lib/doc-index-tree.js";
 import DocCategoryIndexEditor from "./doc-category-index-editor/index.gjs";
 import DocIndexModeSelector from "./doc-index-mode-selector.gjs";
 
 const INDEX_FIELDS = [
   "doc_index_topic_id",
   "doc_index_sections",
+  "doc_index_revision",
   "_docIndexEditorState",
 ];
 
 export default class DocCategoryIndexTab extends Component {
   @service dialog;
+  @service docCategorySidebar;
   @service router;
   @service siteSettings;
 
@@ -30,7 +33,7 @@ export default class DocCategoryIndexTab extends Component {
     dialog: this.dialog,
     owner: this,
   });
-  #editorInstance = null;
+  #editorInstance = tracked(null);
   #savedFormValues;
   #removeIndexError;
   #discarding = false;
@@ -49,11 +52,11 @@ export default class DocCategoryIndexTab extends Component {
       this.#removeIndexError = () => removeError?.("doc_index_sections");
       this.#removeIndexError();
 
-      if (!this.modeState.isDirectMode || !this.#editorInstance) {
+      if (!this.modeState.isDirectMode || !this.#editorInstance.value) {
         return;
       }
 
-      const errors = this.#editorInstance.validationErrors;
+      const errors = this.#editorInstance.value.validationErrors;
       if (errors.length > 0 && addError) {
         addError("doc_index_sections", {
           title: i18n(
@@ -84,6 +87,34 @@ export default class DocCategoryIndexTab extends Component {
     );
   }
 
+  @cached
+  get previewSections() {
+    if (this.modeState.isNoneMode) {
+      return this.modeState.inheritedIndexCategory?.doc_category_index;
+    }
+    if (this.modeState.isTopicMode) {
+      return this.modeState.indexTopicId ===
+        this.args.category.doc_index_topic_id &&
+        hasSidebarLinks(this.modeState.indexData)
+        ? this.modeState.indexData
+        : null;
+    }
+    return (
+      this.#editorInstance.value?.previewSections ??
+      this.modeState.indexData ??
+      []
+    );
+  }
+
+  @action
+  registerSidebarPreview() {
+    this.docCategorySidebar.previewWhileEditing(
+      this,
+      this.args.category,
+      () => this.previewSections
+    );
+  }
+
   @action
   checkUnsavedIndex(transition) {
     if (transition.isAborted) {
@@ -109,7 +140,7 @@ export default class DocCategoryIndexTab extends Component {
         JSON.stringify(this.args.transientData?.[name]) !==
         JSON.stringify(this.#savedFormValues[name])
     );
-    if (!changed && !this.#editorInstance?.editingCount) {
+    if (!changed) {
       return;
     }
 
@@ -143,7 +174,7 @@ export default class DocCategoryIndexTab extends Component {
 
   @action
   registerEditor(editor) {
-    this.#editorInstance = editor;
+    this.#editorInstance.value = editor;
   }
 
   @action
@@ -155,6 +186,7 @@ export default class DocCategoryIndexTab extends Component {
     <fieldset
       class="doc-category-index-tab"
       {{didInsert this.modeState.loadIndexTopic}}
+      {{didInsert this.registerSidebarPreview}}
     >
       <div class="doc-category-index-tab__header">
         <div class="doc-category-index-tab__mode-selector">
@@ -210,6 +242,7 @@ export default class DocCategoryIndexTab extends Component {
 
       {{#if this.modeState.isDirectMode}}
         <DocCategoryIndexEditor
+          @captureRevision={{this.modeState.captureRevision}}
           @category={{this.modeState.category}}
           @categoryId={{this.modeState.category.id}}
           @form={{@form}}

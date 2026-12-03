@@ -70,12 +70,23 @@ module ::DocCategories
           end
           [suggestions.draft_topic(**draft.permit(:title, :body).to_h.symbolize_keys)]
         else
-          suggestions.category_topics(@category, topic_ids(UnindexedTopicsList::PAGE_SIZE))
+          suggestions.category_topics(
+            @category,
+            topic_ids(UnindexedTopicsList::PAGE_SIZE),
+            from_sidebar: mode == "placements" && params[:source] == "sidebar",
+          )
         end
       render json: { suggestions: suggestions.suggest(mode:, topics:) }
-    rescue SidebarSuggestions::InvalidResponse
+    rescue SidebarSuggestions::ContextTooLarge
+      render json: {
+               errors: [I18n.t("doc_categories.errors.ai_context_too_large")],
+               error_type: "context_too_large",
+             },
+             status: :unprocessable_entity
+    rescue SidebarSuggestions::InvalidResponse, SidebarSuggestions::ModelUnavailable => error
       render json: {
                errors: [I18n.t("doc_categories.errors.ai_failed")],
+               retryable: error.is_a?(SidebarSuggestions::InvalidResponse),
              },
              status: :unprocessable_entity
     end
@@ -83,15 +94,9 @@ module ::DocCategories
     def topic_views
       ids = topic_ids(UnindexedTopicsList::MAX_EXCLUDED_TOPICS)
       views =
-        ::Topic
-          .secured(guardian)
-          .where(
-            id: ids,
-            visible: true,
-            archetype: Archetype.default,
-            category_id: TopicEligibility.categories(@category.id).select(:id),
-          )
-          .where.not(id: ::SharedDraft.select(:topic_id))
+        TopicEligibility
+          .visible_topics(@category.id, guardian)
+          .where(id: ids)
           .pluck(:id, :views)
           .to_h
       render json: { views: }

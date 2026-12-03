@@ -15,33 +15,32 @@ import {
   getState,
   inDocSimpleMode,
 } from "../lib/simple-mode.js";
+import { SIDEBAR_DOCS_PANEL } from "../services/doc-category-sidebar.js";
 
 export default {
   name: "doc-categories",
   initialize(container) {
-    container.lookup("service:doc-category-sidebar");
+    const docSidebar = container.lookup("service:doc-category-sidebar");
     const siteSettings = container.lookup("service:site-settings");
 
     withPluginApi((api) => {
       const currentUser = api.getCurrentUser();
       if (currentUser?.admin) {
+        api.setAdminPluginIcon("discourse-doc-categories", "folder");
         api.renderInOutlet(
           "after-title-and-category",
           ComposerSidebarPlacement
         );
         api.addModelField("composer", "docSidebarChoice");
         api.serializeToDraft("docSidebarChoice");
+        api.serializeOnUpdate(
+          "doc_sidebar_placement",
+          "docSidebarEditPlacement"
+        );
         api.serializeOnCreate("doc_sidebar_section_id", "docSidebarSectionId");
         api.serializeOnCreate(
           "doc_sidebar_new_section",
           "docSidebarNewSection"
-        );
-        api.registerValueTransformer(
-          "composer-service-cannot-submit-post",
-          ({ value, context: { model } }) =>
-            value ||
-            (model?.docSidebarCreatingIn != null &&
-              model.docSidebarCreatingIn === model.categoryId)
         );
         api.composerBeforeSave(function () {
           return this._super(...arguments).then(() =>
@@ -82,6 +81,7 @@ export default {
         }
       );
       api.registerCategorySaveProperty("doc_index_topic_id");
+      api.registerCategorySaveProperty("doc_index_revision");
       api.registerCategorySaveProperty("doc_index_sections");
       api.renderInOutlet(
         "edit-category-type-settings",
@@ -89,6 +89,9 @@ export default {
       );
       api.renderInOutlet("category-custom-settings", DocCategorySettingsForm);
       api.addSidebarPanel(DocCategorySidebarPanel);
+      api.registerValueTransformer("sidebar-panel", ({ value }) =>
+        docSidebar.editorPreview?.sections ? SIDEBAR_DOCS_PANEL : value
+      );
 
       api.registerBehaviorTransformer(
         "post-stream-update-from-json",

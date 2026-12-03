@@ -60,7 +60,9 @@ module("Unit | Lib | doc-index-mode-state", function (hooks) {
       id: 1,
       name: "Mathematics",
       doc_index_topic_id: 7,
-      doc_category_index: { sections: [] },
+      doc_category_index: [
+        { text: "Guides", links: [{ text: "Welcome", href: "/welcome" }] },
+      ],
     };
     const state = buildState({
       id: 2,
@@ -81,7 +83,9 @@ module("Unit | Lib | doc-index-mode-state", function (hooks) {
     const grandparent = {
       id: 1,
       name: "Mathematics",
-      doc_category_index: { sections: [] },
+      doc_category_index: [
+        { text: "Guides", links: [{ text: "Welcome", href: "/welcome" }] },
+      ],
     };
     const parent = {
       id: 2,
@@ -103,11 +107,36 @@ module("Unit | Lib | doc-index-mode-state", function (hooks) {
     );
   });
 
+  test("an empty parent index stops inheritance from a populated grandparent", function (assert) {
+    const state = buildState({
+      id: 3,
+      parentCategory: {
+        id: 2,
+        doc_category_index: [
+          {
+            text: "Guides",
+            items: [{ type: "section", text: "Setup", links: [] }],
+          },
+        ],
+        parentCategory: {
+          id: 1,
+          doc_category_index: [
+            { text: "Reference", links: [{ text: "About", href: "/about" }] },
+          ],
+        },
+      },
+    });
+
+    assert.strictEqual(state.inheritedIndexCategory, null);
+  });
+
   test("a category with its own index inherits nothing", function (assert) {
     const parent = {
       id: 1,
       name: "Mathematics",
-      doc_category_index: { sections: [] },
+      doc_category_index: [
+        { text: "Guides", links: [{ text: "Welcome", href: "/welcome" }] },
+      ],
     };
     const state = buildState({
       id: 2,

@@ -54,51 +54,9 @@ module PageObjects
       end
 
       def add_section(title:)
-        find(
-          "button",
-          text: I18n.t("js.doc_categories.category_settings.sidebar_structure_editor.add_section"),
-        ).click
-
-        within all(".doc-category-index-editor__section").last do
-          # The first section does not auto-enter edit mode and later ones do, so
-          # wait for whichever of the two states arrived and then branch without
-          # waiting again. Asking for the absence of one instead waits out the
-          # full duration whenever it is present, which the suite treats as a
-          # failure in its own right.
-          has_css?(
-            ".doc-category-index-editor__section-title, .doc-category-index-editor__edit-btn",
-          )
-          if has_css?(".doc-category-index-editor__edit-btn", wait: 0)
-            find(".doc-category-index-editor__edit-btn").click
-          end
-          find(".doc-category-index-editor__section-title").fill_in(with: title)
-          find(".doc-category-index-editor__confirm-title-btn").click
-        end
-        self
-      end
-
-      # Adds a section and scopes strictly to the one the click created.
-      # `add_section` reaches for `.last` straight away, and `all` does not
-      # retry, so it can resolve before the new section has rendered and drive
-      # the previous one instead. That is tolerable where the section is built
-      # before anything else exists, and not where one is added to an index
-      # that already has sections.
-      def add_trailing_section(title:)
         expected = section_count + 1
-
-        find(
-          "button",
-          text: I18n.t("js.doc_categories.category_settings.sidebar_structure_editor.add_section"),
-        ).click
-        has_css?(".doc-category-index-editor__section", count: expected)
-
-        within all(".doc-category-index-editor__section").last do
-          # A section added below an existing one auto-enters title edit mode,
-          # so the input is the state to wait for. The header's edit button is
-          # rendered alongside it, which is why the button is not what decides.
-          find("input.doc-category-index-editor__section-title").fill_in(with: title)
-          find(".doc-category-index-editor__confirm-title-btn").click
-        end
+        add_section_without_title
+        all(".doc-category-index-editor__section-title", count: expected).last.fill_in(with: title)
         self
       end
 
@@ -110,42 +68,20 @@ module PageObjects
         self
       end
 
-      def has_section_title_editing?
-        has_css?("input.doc-category-index-editor__section-title")
-      end
-
-      def has_no_section_title_editing?
-        has_no_css?("input.doc-category-index-editor__section-title")
-      end
-
-      def has_first_section_placeholder?
-        has_css?(
-          ".doc-category-index-editor__section-title-label.--placeholder",
-          text:
-            I18n.t(
-              "js.doc_categories.category_settings.sidebar_structure_editor.first_section_no_title",
-            ),
-        )
-      end
-
-      def click_cancel_title_edit
-        find(".doc-category-index-editor__cancel-title-btn").click
-        self
-      end
-
       def add_manual_link(title:, url:)
         within all(".doc-category-index-editor__section").last do
-          find(".d-combo-button-menu").click
+          find(".section-add-menu-trigger").click
         end
         find(
           "button",
-          text: I18n.t("js.doc_categories.category_settings.sidebar_structure_editor.add_link"),
+          text:
+            I18n.t("js.doc_categories.category_settings.sidebar_structure_editor.add_menu.link"),
         ).click
 
         within all(".doc-category-index-editor__section").last do
           find(".doc-category-index-editor__link-title").fill_in(with: title)
           find(".doc-category-index-editor__link-url").fill_in(with: url)
-          find(".doc-category-index-editor__confirm-edit-btn").click
+          find(".doc-category-index-editor__link-url").send_keys(:enter)
         end
         self
       end
@@ -261,11 +197,15 @@ module PageObjects
       end
 
       def has_section_title?(title)
-        has_css?(".doc-category-index-editor__section-title-label", text: title)
+        has_css?(section_selector(title))
+      end
+
+      def has_no_section_title?(title)
+        has_no_css?(section_selector(title))
       end
 
       def section_count
-        all(".doc-category-index-editor__section").count
+        all(".doc-category-index-editor__section", minimum: 0).count
       end
 
       def switch_to_general_tab
@@ -292,30 +232,50 @@ module PageObjects
         self
       end
 
-      # Sends a link to another section by name, which is the deliberate
-      # cross-section move beside the step that spills into the adjacent one.
+      def hold_section_grip_with_touch(title)
+        grip = find_button("Reorder #{title}", exact: true).native
+        grip.scroll_into_view_if_needed
+        box = grip.bounding_box
+        x = box["x"] + box["width"] / 2
+        y = box["y"] + box["height"] / 2
+        page.driver.with_playwright_page do |browser|
+          session = browser.context.new_cdp_session(browser)
+          session.send_message(
+            "Input.dispatchTouchEvent",
+            params: {
+              type: "touchStart",
+              touchPoints: [{ x:, y: }],
+            },
+          )
+          session.send_message(
+            "Input.dispatchTouchEvent",
+            params: {
+              type: "touchMove",
+              touchPoints: [{ x: x - 30, y: }],
+            },
+          )
+          yield
+        ensure
+          session&.send_message(
+            "Input.dispatchTouchEvent",
+            params: {
+              type: "touchCancel",
+              touchPoints: [],
+            },
+          )
+          session&.detach
+        end
+      end
+
       def move_link_to_section(title, section_title)
         link_row(title).open_menu
-        find(
-          ".d-reorderable-list__move-item.--list",
-          text: I18n.t("js.reorder.move_to_list", list: section_title),
-        ).click
+        find(".d-reorderable-list__move-item.--list", exact_text: section_title).click
         self
-      end
-
-      # A destination a row cannot reach is not rendered at all, so the set the
-      # menu publishes to assistive software is the set it can act on.
-      def has_link_move_disabled?(title, direction)
-        link_row(title).has_no_destination?(direction)
-      end
-
-      def has_link_move_available?(title, direction)
-        link_row(title).has_destination?(direction)
       end
 
       # A move that crosses a section boundary destroys the row and builds a new
       # one under the other section, so only the destination can put focus back.
-      def has_focused_move_button?(title, _direction)
+      def has_focused_move_button?(title)
         has_css?("#{link_selector(title)} .d-reorderable-list__handle:focus")
       end
 
@@ -323,13 +283,17 @@ module PageObjects
         PageObjects::Components::ReorderableList.new(link_selector(title))
       end
 
-      # A section row contains its links' rows, and their handles carry the same
-      # class, so the section's own handle has to be named as its direct child.
       def section_row(title)
         PageObjects::Components::ReorderableList.new(
           section_selector(title),
-          handle: "> .d-reorderable-list__handle",
+          handle:
+            "> .doc-category-index-editor__section > .doc-category-index-editor__section-header .doc-category-index-editor__move-section",
         )
+      end
+
+      def edit_link(title)
+        click_button("Edit #{title}", exact: true)
+        self
       end
 
       def link_selector(title)
@@ -337,7 +301,7 @@ module PageObjects
       end
 
       def section_selector(title)
-        ".doc-category-index-editor__section-row:has-text('#{title}')"
+        ".doc-category-index-editor__section-row:has(> .doc-category-index-editor__section[aria-label=#{title.to_json}])"
       end
 
       # Link titles in render order, which is the only thing a reorder changes
@@ -347,14 +311,13 @@ module PageObjects
       end
 
       def section_labels
-        all(".doc-category-index-editor__section-title-label").map(&:text)
+        all(".doc-category-index-editor__section-title").map(&:value)
       end
 
       def links_in_section(title)
-        all(".doc-category-index-editor__section")
-          .find { |section| section.text.include?(title) }
-          .all(".doc-category-index-editor__link-label", minimum: 0)
-          .map(&:text)
+        find(section_selector(title)).all(".doc-category-index-editor__link-label", minimum: 0).map(
+          &:text
+        )
       end
 
       # Counted by selector rather than through `links_in_section`, whose text
@@ -378,7 +341,7 @@ module PageObjects
       end
 
       def has_section_order?(titles)
-        has_css?(".doc-category-index-editor__section-title-label", count: titles.size) &&
+        has_css?(".doc-category-index-editor__section-title", count: titles.size) &&
           section_labels == titles
       end
 

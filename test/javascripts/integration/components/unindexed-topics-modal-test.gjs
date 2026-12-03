@@ -169,9 +169,20 @@ module("Integration | Component | UnindexedTopicsModal", function (hooks) {
     const requests = stubCandidates(60);
     await renderModal(buildModel());
 
-    await formKit().field("topic_101").toggle();
+    assert
+      .dom(".doc-category-unindexed-topics__counts")
+      .hasText(i18n(`${PREFIX}.shown`, { shown: 50, total: 60 }));
+    assert
+      .dom(".doc-category-unindexed-topics__select-shown")
+      .hasText(i18n(`${PREFIX}.select_shown`));
+    await click(".doc-category-unindexed-topics__select-shown");
+    assert.dom(".doc-category-unindexed-topics__select-shown").isDisabled();
     await click(".doc-category-unindexed-topics__load-more");
 
+    assert.dom(".doc-category-unindexed-topics__select-shown").isEnabled();
+    assert
+      .dom(".doc-category-unindexed-topics__counts")
+      .hasText(i18n(`${PREFIX}.selected`, { count: 50 }));
     assert.strictEqual(requests.at(-1).page, 1, "it asks for the next page");
     assert
       .dom(".doc-category-unindexed-topics [data-topic-id]")
@@ -189,6 +200,10 @@ module("Integration | Component | UnindexedTopicsModal", function (hooks) {
     stubCandidates(3);
     await renderModal(buildModel());
 
+    assert
+      .dom(".doc-category-unindexed-topics__counts")
+      .hasText(i18n("categories.topic_sentence", { count: 3 }));
+    assert.dom(".doc-category-unindexed-topics__clear-selection").isDisabled();
     await click(".doc-category-unindexed-topics__select-shown");
     assert
       .dom(".doc-category-unindexed-topics__add")
@@ -230,8 +245,46 @@ module("Integration | Component | UnindexedTopicsModal", function (hooks) {
     );
   });
 
+  test("search appears at ten available topics and stays usable while filtering", async function (assert) {
+    stubCandidates(10, (body) => {
+      if (body.search) {
+        return { payload: { topics: [], total_count: 0 } };
+      }
+      if (!body.include_subcategories) {
+        const topics = Array.from({ length: 9 }, (_, index) =>
+          topic(101 + index)
+        );
+        return { payload: { topics, total_count: topics.length } };
+      }
+    });
+    await renderModal(buildModel());
+
+    assert.false(formKit().hasField("search"), "nine topics can be scanned");
+    await formKit().field("include_subcategories").toggle();
+    assert.true(formKit().hasField("search"), "the tenth topic enables search");
+
+    const input = find("input[name='search']");
+    await formKit().field("search").fillIn("no matches");
+    await formKit().field("include_subcategories").toggle();
+    assert
+      .dom(".doc-category-unindexed-topics__empty")
+      .hasText(i18n(`${PREFIX}.none_match`));
+    assert.strictEqual(
+      find("input[name='search']"),
+      input,
+      "the active search stays in place"
+    );
+
+    await formKit().field("search").fillIn("");
+    assert.false(
+      formKit().hasField("search"),
+      "clearing restores the nine-topic list"
+    );
+    assert.dom("[data-topic-id]").exists({ count: 9 });
+  });
+
   test("searching narrows the candidates without dropping choices", async function (assert) {
-    const requests = stubCandidates(2);
+    const requests = stubCandidates(10);
     await renderModal(buildModel());
 
     await formKit().field("topic_101").toggle();
@@ -302,7 +355,7 @@ module("Integration | Component | UnindexedTopicsModal", function (hooks) {
   });
 
   test("a search with no matches keeps the choice reachable", async function (assert) {
-    stubCandidates(2, (body) =>
+    stubCandidates(10, (body) =>
       body.search ? { payload: { topics: [], total_count: 0 } } : null
     );
     await renderModal(buildModel());
@@ -355,7 +408,7 @@ module("Integration | Component | UnindexedTopicsModal", function (hooks) {
   });
 
   test("the search field keeps what was typed and can be cleared", async function (assert) {
-    const requests = stubCandidates(2);
+    const requests = stubCandidates(10);
     await renderModal(buildModel());
 
     await formKit().field("search").fillIn("guide");
@@ -380,7 +433,7 @@ module("Integration | Component | UnindexedTopicsModal", function (hooks) {
   });
 
   test("the search is capped at 200 characters", async function (assert) {
-    const requests = stubCandidates(2);
+    const requests = stubCandidates(10);
     await renderModal(buildModel());
 
     const input = find("input[name='search']");

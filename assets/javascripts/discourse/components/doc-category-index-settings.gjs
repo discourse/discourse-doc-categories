@@ -31,6 +31,7 @@ export default class DocCategoryIndexSettings extends Component {
       <@outletArgs.form.Object @name="category_type_settings" as |settings|>
         <settings.Field
           @description={{i18n "doc_categories.setup.sections_help"}}
+          @format="full"
           @name="doc_initial_sections"
           @title={{i18n "doc_categories.setup.sections"}}
           @type="textarea"

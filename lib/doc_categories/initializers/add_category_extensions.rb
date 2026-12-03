@@ -8,9 +8,9 @@ module ::DocCategories
 
         def self.prepended(controller)
           controller.before_action :authorize_documentation_index_params, only: :update
-          controller.around_action :with_sidebar_setup_transaction,
+          controller.around_action :with_sidebar_transaction,
                                    only: :update,
-                                   if: :including_topics_on_conversion?
+                                   if: :sidebar_transaction?
         end
 
         private
@@ -22,8 +22,33 @@ module ::DocCategories
             ActiveModel::Type::Boolean.new.cast(settings[:doc_include_topics])
         end
 
-        def with_sidebar_setup_transaction
-          ::Category.transaction do
+        def sidebar_transaction?
+          including_topics_on_conversion? ||
+            (
+              SiteSetting.doc_categories_enabled && guardian.is_admin? &&
+                params.key?(:doc_index_revision) && INDEX_PARAMS.any? { |key| params.key?(key) }
+            )
+        end
+
+        def with_sidebar_transaction
+          @category.with_lock do
+            if params.key?(:doc_index_revision) &&
+                 (
+                   params[:doc_index_sections].present? ||
+                     (
+                       params.key?(:doc_index_topic_id) &&
+                         params[:doc_index_topic_id].to_s != @category.doc_index_topic_id.to_s
+                     )
+                 )
+              revision = ::CategorySerializer.new(@category, scope: guardian).doc_index_revision
+              if revision != params[:doc_index_revision]
+                render_json_error(
+                  I18n.t("doc_categories.errors.sidebar_changed"),
+                  status: :conflict,
+                )
+                next
+              end
+            end
             yield
             raise ActiveRecord::Rollback unless response.successful?
           end
@@ -114,8 +139,8 @@ module ::DocCategories
           if result.failure?
             if result["result.policy.not_topic_managed"]&.failure?
               raise Discourse::InvalidAccess
-            elsif result["result.step.parse_and_validate_sections"]&.failure?
-              raise Discourse::InvalidParameters.new(:doc_index_sections)
+            elsif (step = result["result.step.parse_and_validate_sections"])&.failure?
+              raise Discourse::InvalidParameters.new(step.error)
             elsif result["result.step.validate_topic_visibility"]&.failure?
               raise Discourse::InvalidParameters.new(I18n.t("doc_categories.errors.private_topic"))
             end

@@ -2,6 +2,12 @@
 
 module DocCategories
   class SidebarSuggestions
+    class ModelUnavailable < StandardError
+    end
+
+    class ContextTooLarge < StandardError
+    end
+
     class InvalidResponse < StandardError
     end
 
@@ -17,8 +23,12 @@ module DocCategories
     TEXT
 
     def self.available?
-      defined?(DiscourseAi::Completions::Llm) && SiteSetting.discourse_ai_enabled &&
-        SiteSetting.ai_default_llm_model.present?
+      unless defined?(DiscourseAi::Completions::Llm) && SiteSetting.discourse_ai_enabled
+        return false
+      end
+
+      model_id = SiteSetting.ai_default_llm_model.to_s.split(":").last
+      model_id.present? && LlmModel.exists?(id: model_id)
     end
 
     def initialize(user:, sections:)
@@ -34,10 +44,14 @@ module DocCategories
       { id: 0, title: title.to_s.first(255), excerpt: body.to_s.first(2000) }
     end
 
-    def category_topics(category, ids)
-      TopicCandidatesQuery
-        .new(user: @user, category:)
-        .scope
+    def category_topics(category, ids, from_sidebar: false)
+      scope =
+        if from_sidebar
+          TopicEligibility.visible_topics(category.id, @user.guardian)
+        else
+          TopicCandidatesQuery.new(user: @user, category:).scope
+        end
+      scope
         .where(id: ids)
         .left_joins(:first_post)
         .pluck("topics.id", "topics.title", Arel.sql("LEFT(posts.raw, 400)"))
@@ -82,11 +96,13 @@ module DocCategories
           .uniq { |row| row["topic"] }
           .map { |row| row.slice("topic", "section") }
       end
-    rescue JSON::ParserError,
-           DiscourseAi::Completions::Endpoints::Base::CompletionFailed,
-           DiscourseAi::Completions::ContextPreparation::Error,
-           DiscourseAi::Completions::Llm::UNKNOWN_MODEL
+    rescue JSON::ParserError, DiscourseAi::Completions::Endpoints::Base::CompletionFailed
       raise InvalidResponse
+    rescue DiscourseAi::Completions::ContextPreparation::Error => error
+      raise ContextTooLarge if error.reason == "hard_overflow"
+      raise ModelUnavailable
+    rescue DiscourseAi::Completions::Llm::UNKNOWN_MODEL
+      raise ModelUnavailable
     end
   end
 end

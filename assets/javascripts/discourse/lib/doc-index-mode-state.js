@@ -2,6 +2,7 @@ import { tracked } from "@glimmer/tracking";
 import { bind } from "discourse/lib/decorators";
 import Topic from "discourse/models/topic";
 import { i18n } from "discourse-i18n";
+import { hasSidebarLinks } from "./doc-index-tree.js";
 
 const MODE_NONE = "none";
 const MODE_TOPIC = "topic";
@@ -23,6 +24,7 @@ export default class DocIndexModeState {
   #getTransientData;
   #dialog;
   #owner;
+  #revision;
 
   constructor({ category, form, getTransientData, dialog, owner }) {
     this.#category = category;
@@ -30,6 +32,8 @@ export default class DocIndexModeState {
     this.#getTransientData = getTransientData;
     this.#dialog = dialog;
     this.#owner = owner;
+    this.#revision =
+      getTransientData()?.doc_index_revision ?? category.doc_index_revision;
     this.mode = this.initialMode;
     this.loadingIndexTopic = !!this.indexTopicId;
   }
@@ -84,7 +88,7 @@ export default class DocIndexModeState {
     let category = this.#category?.parentCategory;
     while (category) {
       if (category.doc_category_index) {
-        return category;
+        return hasSidebarLinks(category.doc_category_index) ? category : null;
       }
       category = category.parentCategory;
     }
@@ -93,7 +97,10 @@ export default class DocIndexModeState {
   }
 
   get indexData() {
-    return this.#category.doc_category_index;
+    return (
+      this.#category.doc_index_editor_sections ??
+      this.#category.doc_category_index
+    );
   }
 
   get currentModeLabel() {
@@ -134,6 +141,16 @@ export default class DocIndexModeState {
         "doc_categories.category_settings.index_topic.errors.mismatched_category",
         { category_name: this.indexTopic.category?.name }
       );
+    }
+  }
+
+  @bind
+  captureRevision() {
+    if (
+      this.#revision &&
+      this.#getTransientData()?.doc_index_revision !== this.#revision
+    ) {
+      this.#form.set("doc_index_revision", this.#revision);
     }
   }
 
@@ -181,12 +198,14 @@ export default class DocIndexModeState {
           "doc_categories.category_settings.sidebar_structure_editor.switch_to_direct_warning"
         ),
         didConfirm: () => {
+          this.captureRevision();
           this.mode = MODE_DIRECT;
           this.#form.set("doc_index_topic_id", -1);
         },
       });
       return;
     }
+    this.captureRevision();
     this.mode = MODE_DIRECT;
     this.#form.set("doc_index_topic_id", -1);
   }
@@ -204,12 +223,14 @@ export default class DocIndexModeState {
 
   @bind
   onChangeIndexTopic(topicId, topic) {
+    this.captureRevision();
     this.indexTopic = topic;
     this.indexTopicContent = topic ? [topic] : [];
     this.#form.set("doc_index_topic_id", topicId);
   }
 
   reset() {
+    this.#revision = this.#category.doc_index_revision;
     this.mode = this.initialMode;
     this.indexTopic = null;
     this.indexTopicContent = [];
@@ -220,6 +241,7 @@ export default class DocIndexModeState {
   }
 
   #applyNoneMode() {
+    this.captureRevision();
     this.mode = MODE_NONE;
     this.#form.set("doc_index_topic_id", null);
     // An empty array rather than null: the backend skips a blank value and
@@ -228,6 +250,7 @@ export default class DocIndexModeState {
   }
 
   #applyTopicMode() {
+    this.captureRevision();
     this.mode = MODE_TOPIC;
     this.#form.set("doc_index_topic_id", null);
     // Null rather than an empty array: the topic owns the index from here, and

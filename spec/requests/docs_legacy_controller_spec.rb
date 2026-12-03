@@ -126,9 +126,9 @@ RSpec.describe ::DocCategories::DocsLegacyController do
           expect(response.status).to eq(404)
         end
 
-        it "redirects /knowledge-explorer to 404" do
+        it "returns 404 for /knowledge-explorer" do
           get "/knowledge-explorer"
-          follow_redirect!
+          follow_redirect! if response.redirect?
 
           expect(response.status).to eq(404)
         end

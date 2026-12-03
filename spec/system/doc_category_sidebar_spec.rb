@@ -177,6 +177,36 @@ describe "Doc Category Sidebar" do
       expect_docs_sidebar_to_be_correct
     end
 
+    it "shows the main sidebar until the subcategory's own index has a visible link" do
+      index =
+        Fabricate(:doc_categories_index, category: documentation_subcategory, index_topic_id: -1)
+      parent = Fabricate(:doc_categories_sidebar_section, index:)
+      section = Fabricate(:doc_categories_sidebar_section, index:, parent_section: parent)
+      Site.clear_cache
+      visit(documentation_subcategory.url)
+      expect(sidebar).to have_section("categories")
+      # The first poll skips messages published before the subscription is ready.
+      try_until_success do
+        expect(
+          page.evaluate_script(
+            "window.MessageBus.callbacks.find((c) => c.channel === '/categories')?.last_id ?? -1",
+          ),
+        ).to be >= 0
+      end
+
+      link = section.sidebar_links.create!(title: "Nested guide", href: "/about", position: 0)
+      documentation_subcategory.reload.publish_category
+      expect(sidebar).to have_section_link("Nested guide", href: "/about")
+
+      category.publish_category
+      wait_for_message_bus_catch_up
+      expect(sidebar).to have_section_link("Nested guide", href: "/about")
+
+      link.destroy!
+      documentation_subcategory.reload.publish_category
+      expect(sidebar).to have_section("categories")
+    end
+
     it "displays correctly the subcategory index when different from the parent category" do
       subcategory_index_topic = Fabricate(:topic, category: documentation_subcategory)
 

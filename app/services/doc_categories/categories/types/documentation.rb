@@ -27,6 +27,10 @@ module DocCategories
             visible? && plugin_enabled? && category.custom_fields[CUSTOM_FIELD] == true
           end
 
+          def removed_from?(category)
+            category.custom_fields[CUSTOM_FIELD] == false
+          end
+
           def find_matches
             return ::Category.none if !visible? || !plugin_enabled?
 
@@ -67,7 +71,8 @@ module DocCategories
           end
 
           def unconfigure_category(category, guardian:)
-            category.custom_fields.delete(CUSTOM_FIELD)
+            # Legacy indexes can be active without ever having had the Documentation type.
+            category.custom_fields[CUSTOM_FIELD] = false
             category.save!
           end
 
