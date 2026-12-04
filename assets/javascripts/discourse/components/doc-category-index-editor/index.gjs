@@ -568,8 +568,8 @@ export default class DocCategoryIndexEditor extends Component {
   }
 
   @bind
-  sectionPath(section) {
-    return [...this.#ancestors(section), section]
+  sectionPath(section, ancestors = this.#ancestors(section)) {
+    return [...ancestors, section]
       .map((entry) => this.#sectionLabel(entry))
       .join(" / ");
   }
@@ -1280,9 +1280,11 @@ export default class DocCategoryIndexEditor extends Component {
   }
 
   #unindexedDestinations() {
-    const destinations = this.allSections.map((section) => ({
+    const destinations = this.entries.map(({ section, ancestors }) => ({
       value: this.#destinationValue(section),
-      label: this.sectionPath(section),
+      label: this.#sectionLabel(section),
+      depth: ancestors.length,
+      path: this.sectionPath(section, ancestors),
       linkCount: sectionLinks(section).length,
     }));
 

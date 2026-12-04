@@ -432,9 +432,7 @@ RSpec.describe "Review unindexed documentation topics" do
     expect(page).to have_no_css(
       ".doc-category-unindexed-topics [data-topic-id='#{indexed_topic.id}']",
     )
-    expect(
-      find(".doc-category-unindexed-topics select").find("option", text: "Reference"),
-    ).to be_selected
+    expect(find(".doc-category-unindexed-topics")).to have_button("Reference", exact: true)
     PageObjects::Components::FormKit
       .new(".doc-category-unindexed-topics .form-kit")
       .field("topic_#{missing_topic.id}")

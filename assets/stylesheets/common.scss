@@ -1045,6 +1045,21 @@ body.doc-simple-mode {
 }
 
 .doc-category-unindexed-topics {
+  &__destination .form-kit__control-menu-trigger.btn {
+    width: 100%;
+    justify-content: space-between;
+    text-align: start;
+
+    .d-button-label {
+      @include ellipsis;
+      min-width: 0;
+    }
+  }
+
+  &__destination-label {
+    margin-inline-start: calc(var(--section-depth) * var(--space-4));
+  }
+
   /* FormKit lays a checkbox group out in a row, which suits a few options but
      not a list of topics. The group forwards no class, hence the descendant. */
 
@@ -1120,6 +1135,14 @@ body.doc-simple-mode {
 .fk-d-menu.index-options-menu-content,
 .fk-d-menu.section-add-menu-content {
   z-index: z("modal", "dialog");
+}
+
+.fk-d-menu:has(.doc-category-unindexed-topics__destination-label) {
+  z-index: z("modal", "dialog");
+
+  .fk-d-menu__inner-content {
+    max-height: min(18rem, 40dvh);
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {

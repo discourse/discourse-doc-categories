@@ -1,15 +1,16 @@
 import Component from "@glimmer/component";
 import { tracked } from "@glimmer/tracking";
-import { fn } from "@ember/helper";
+import { array, fn } from "@ember/helper";
 import { action } from "@ember/object";
 import { trackedMap } from "@ember/reactive/collections";
 import { cancel } from "@ember/runloop";
+import { trustHTML } from "@ember/template";
 import Form from "discourse/components/form";
 import { extractError } from "discourse/lib/ajax-error";
 import discourseDebounce from "discourse/lib/debounce";
 import getURL from "discourse/lib/get-url";
 import Category from "discourse/models/category";
-import { not } from "discourse/truth-helpers";
+import { eq, not } from "discourse/truth-helpers";
 import DButton from "discourse/ui-kit/d-button";
 import DModal from "discourse/ui-kit/d-modal";
 import DModalCancel from "discourse/ui-kit/d-modal-cancel";
@@ -23,6 +24,10 @@ import { fetchUnindexedTopics } from "../../lib/doc-index-unindexed-topics.js";
 const MIN_TOPICS_FOR_SEARCH = 10;
 const MAX_SEARCH_LENGTH = 200;
 const SEARCH_DELAY = 300;
+
+function indentStyle(depth = 0) {
+  return trustHTML(`--section-depth: ${depth}`);
+}
 
 /** Nothing reaches the draft until Add, and then only through `@model.addTopics`. */
 export default class UnindexedTopicsModal extends Component {
@@ -110,7 +115,8 @@ export default class UnindexedTopicsModal extends Component {
     if (this.selected.size <= this.availableSlots) {
       return null;
     }
-    const section = this.destinationOption?.label;
+    const section =
+      this.destinationOption?.path ?? this.destinationOption?.label;
     if (this.availableSlots === 0) {
       return i18n(
         "doc_categories.category_settings.sidebar_structure_editor.unindexed_topics.section_full",
@@ -364,21 +370,35 @@ export default class UnindexedTopicsModal extends Component {
           as |form|
         >
           <form.Field
+            class="doc-category-unindexed-topics__destination"
             @format="full"
             @name="section_id"
             @onSet={{this.updateDestination}}
             @title={{i18n
               "doc_categories.category_settings.sidebar_structure_editor.unindexed_topics.section_field"
             }}
-            @type="select"
+            @type="menu"
             @validation="required"
             as |field|
           >
-            <field.Control @includeNone={{false}} as |select|>
+            <field.Control
+              @fallbackPlacements={{array "top-start"}}
+              @modalForMobile={{false}}
+              @selection={{this.destinationOption.label}}
+              as |menu|
+            >
               {{#each @model.destinations as |option|}}
-                <select.Option @value={{option.value}}>
-                  {{option.label}}
-                </select.Option>
+                <menu.Item
+                  aria-current={{if (eq field.value option.value) "true"}}
+                  aria-label={{option.path}}
+                  class={{if (eq field.value option.value) "-selected"}}
+                  @value={{option.value}}
+                >
+                  <span
+                    class="doc-category-unindexed-topics__destination-label"
+                    style={{indentStyle option.depth}}
+                  >{{option.label}}</span>
+                </menu.Item>
               {{/each}}
             </field.Control>
           </form.Field>

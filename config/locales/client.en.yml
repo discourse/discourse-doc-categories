@@ -72,7 +72,7 @@ en:
       setup:
         admin_only: "A site admin can organize this documentation sidebar."
         sections: "Initial sidebar sections"
-        sections_help: "Documentation categories can show a custom index in their sidebar. To create placeholder sections now, enter one name per line. Once your category has topics, return here to organize them into sections. Each section will appear in the sidebar once it has content."
+        sections_help: "Documentation categories can show a custom index in their sidebar. To create placeholder sections now, enter one name per line. Once your category has topics, return here to organize them into sections."
         include_topics: "Would you like to add all the topics in this category to an index in the sidebar? You can organize them into sections from the category's documentation tab after saving."
         add_all: "Add all topics"
         later: "Organize later"

@@ -124,11 +124,7 @@ module("Integration | Component | UnindexedTopicsModal", function (hooks) {
     const closeModal = sinon.spy();
     await renderModal(model, closeModal);
 
-    assert.strictEqual(
-      formKit().field("section_id").value(),
-      "11",
-      "the destination starts where the editor pointed it"
-    );
+    assert.form().field("section_id").hasValue("11");
 
     await formKit().field("topic_102").toggle();
     await formKit().field("section_id").select("10");

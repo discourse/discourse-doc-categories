@@ -9,9 +9,11 @@ import {
 } from "@ember/test-helpers";
 import { module, test } from "qunit";
 import sinon from "sinon";
+import ModalContainer from "discourse/components/modal-container";
 import DMenus from "discourse/float-kit/components/d-menus";
 import { setupRenderingTest } from "discourse/tests/helpers/component-test";
 import pretender, { response } from "discourse/tests/helpers/create-pretender";
+import formKit from "discourse/tests/helpers/form-kit-helper";
 import { i18n } from "discourse-i18n";
 import DocCategoryIndexEditor from "discourse/plugins/discourse-doc-categories/discourse/components/doc-category-index-editor";
 
@@ -71,12 +73,12 @@ function allLinks(editor) {
  * Answers the unindexed-topics count the editor asks for on mount, and
  * records each request body so a test can see what was asked.
  */
-function stubUnindexedTopics(count = 0) {
+function stubUnindexedTopics(count = 0, topics = []) {
   const requests = [];
   pretender.post("/doc-categories/indexes/1/unindexed_topics", (request) => {
     requests.push(JSON.parse(request.requestBody));
     return response({
-      topics: [],
+      topics,
       total_count: count,
       page: 0,
       per_page: 50,
@@ -758,6 +760,7 @@ async function renderTopicEditor(data = topicIndexData()) {
 
   await render(
     <template>
+      <ModalContainer />
       <DocCategoryIndexEditor
         @categoryId={{1}}
         @indexData={{data}}
@@ -882,6 +885,84 @@ module(
         [],
         "neither the removed topic nor the external link is excluded"
       );
+    });
+
+    test("Add to section indents only the open menu and distinguishes same-named destinations", async function (assert) {
+      stubUnindexedTopics(1, [topic(8)]);
+      const basics = { type: "section", text: "Basics", links: [] };
+      await renderTopicEditor([
+        { id: 1, text: "Start / here", items: [{ ...basics, id: 2 }] },
+        {
+          id: 3,
+          text: "Guides",
+          items: [
+            {
+              type: "section",
+              id: 4,
+              text: "Setup",
+              items: [{ ...basics, id: 5 }],
+            },
+          ],
+        },
+      ]);
+      await click(".doc-category-index-editor__review-topics");
+
+      const trigger = find(
+        ".doc-category-unindexed-topics .form-kit__control-menu-trigger"
+      );
+      assert.dom(trigger).hasText("Basics").hasAttribute("data-value", "5");
+      const selectedLabel = trigger.querySelector(".d-button-label");
+      const subsectionOffset = selectedLabel.offsetLeft;
+      await click(trigger);
+
+      const labels = findAll(
+        ".doc-category-unindexed-topics__destination-label"
+      );
+      assert.deepEqual(
+        labels.map((label) => label.textContent.trim()),
+        [
+          "Start / here",
+          "Basics",
+          "Guides",
+          "Setup",
+          "Basics",
+          i18n(`${UNINDEXED}.new_section`, {
+            title: i18n(
+              "doc_categories.category_settings.sidebar_structure_editor.all_topics_section"
+            ),
+          }),
+        ]
+      );
+      assert.deepEqual(
+        labels.map((label) => label.style.getPropertyValue("--section-depth")),
+        ["0", "1", "0", "1", "2", "0"]
+      );
+      assert
+        .dom(labels[1].closest("button"))
+        .hasAria("label", "Start / here / Basics");
+      assert
+        .dom(labels[4].closest("button"))
+        .hasAria("label", "Guides / Setup / Basics")
+        .hasAria("current", "true");
+      await click(labels[0]);
+      assert.dom(trigger).hasText("Start / here");
+      assert.strictEqual(
+        selectedLabel.offsetLeft,
+        subsectionOffset,
+        "a selected subsection starts at the same position as a selected root"
+      );
+      await formKit().field("section_id").select("2");
+      assert
+        .dom(".doc-category-unindexed-topics__destination-label")
+        .doesNotExist();
+      assert.dom(trigger).hasText("Basics").hasAttribute("data-value", "2");
+      await formKit().field("topic_8").toggle();
+      await click(".doc-category-unindexed-topics__add");
+      assert
+        .dom(
+          '[aria-label="Start / here"] [aria-label="Basics"] .doc-category-index-editor__link-label'
+        )
+        .hasText("Topic 8");
     });
 
     test("Review topics preselects the last section", async function (assert) {
