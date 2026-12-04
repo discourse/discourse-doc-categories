@@ -47,7 +47,9 @@ describe "Doc Category Index Editor | batch mode" do
 
   # Below the target row's midpoint, so the drop resolves to "after" rather
   # than onto the ambiguous centre.
-  let(:below) { { x: 40, y: 44 } }
+  let(:below) do
+    { x: 40, y: find(editor.link_selector("Second")).evaluate_script("this.clientHeight - 4") }
+  end
 
   before do
     SiteSetting.doc_categories_enabled = true
@@ -64,9 +66,43 @@ describe "Doc Category Index Editor | batch mode" do
     # A section with no links only ever exists as one the author just added:
     # the server drops an empty section from the index structure entirely.
     before do
-      editor.add_trailing_section(title: "Spare")
+      editor.add_section(title: "Spare")
       editor.toggle_batch_mode
       expect(editor).to have_batch_bar
+    end
+
+    it "moves a selection using the keyboard and returns focus to the toolbar" do
+      editor.select_link("First")
+      editor.select_link("Second")
+      trigger = find_button("Move selected…")
+      trigger.send_keys(:enter)
+      within(".d-modal") do
+        expect(page).to have_select("Destination", selected: "Spare")
+        expect(page).to have_select("Position", selected: "At the end")
+        find_button("Move selected").send_keys(:enter)
+      end
+      expect(editor.links_in_section("Spare")).to eq(%w[First Second])
+      expect(page).to have_css(
+        ".doc-category-index-editor__batch-bar button:focus",
+        text: "Move selected…",
+      )
+      editor.save_category
+      expect(editor).to have_no_pending_changes
+      expect(index.sidebar_sections.find_by!(title: "Spare").sidebar_links.pluck(:title)).to eq(
+        %w[First Second],
+      )
+    end
+
+    it "can position a selection inside its current section" do
+      editor.select_link("Second")
+      click_button("Move selected…")
+      within(".d-modal") do
+        select("Spare", from: "Destination")
+        select("Guides", from: "Destination")
+        expect(page).to have_select("Position", selected: "Before First")
+        click_button("Move selected")
+      end
+      expect(editor.links_in_section("Guides")).to eq(%w[Second First])
     end
 
     # An empty section is the one destination with no row to aim at, so the

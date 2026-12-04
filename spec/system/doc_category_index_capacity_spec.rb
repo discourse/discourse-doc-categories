@@ -59,7 +59,7 @@ RSpec.describe "Doc index capacity" do
     )
   end
 
-  it "rejects moving into a full section and allows moving after making room" do
+  it "offers a section as a link destination once it has room" do
     populate(section, DocCategories::Index::MAX_LINKS_PER_SECTION)
     source = Fabricate(:doc_categories_sidebar_section, index: index, title: "Source", position: 1)
     populate(source, 2)
@@ -67,21 +67,23 @@ RSpec.describe "Doc index capacity" do
 
     editor.visit_doc_index_tab(category)
     within all(".doc-category-index-editor__section").first do
-      expect(page).to have_button("Add topic", disabled: true)
-      find(".doc-category-index-editor__section-actions .d-combo-button-menu").click
+      find(".doc-category-index-editor__section-actions .section-add-menu-trigger").click
     end
-    expect(page).to have_button("Add link", disabled: true)
-    find(".doc-category-index-editor__section-actions .d-combo-button-menu", match: :first).click
+    within(".section-add-menu-content") do
+      expect(page).to have_button("Topic", disabled: true)
+      expect(page).to have_button("Link", disabled: true)
+      expect(page).to have_button("Subsection")
+    end
+    find(
+      ".doc-category-index-editor__section-actions .section-add-menu-trigger",
+      match: :first,
+    ).click
 
-    editor.move_link_to_section(source_title, "Destination")
-    expect(page).to have_css(
-      ".fk-d-toast",
-      text:
-        I18n.t(
-          "js.doc_categories.category_settings.sidebar_structure_editor.link_limit",
-          count: DocCategories::Index::MAX_LINKS_PER_SECTION,
-        ),
-    )
+    editor.link_row(source_title).open_menu
+    expect(page).to have_css(".d-reorderable-list__move-item.--down")
+    expect(page).to have_no_css(".d-reorderable-list__move-item.--list")
+    expect(page).to have_no_css(".d-reorderable-list__move-item.--up")
+    send_keys(:escape)
     expect(editor).to have_links_in_section("Source", count: 2)
     expect(editor).to have_links_in_section(
       "Destination",
@@ -101,9 +103,7 @@ RSpec.describe "Doc index capacity" do
     populate(section, DocCategories::Index::MAX_LINKS_PER_SECTION + 1)
     editor.visit_doc_index_tab(category)
     within ".doc-category-index-editor__section" do
-      find(".doc-category-index-editor__section-header .doc-category-index-editor__edit-btn").click
       find(".doc-category-index-editor__section-title").fill_in(with: "Changed title")
-      find(".doc-category-index-editor__confirm-title-btn").click
     end
     editor.save_category
     expect(page).to have_content(

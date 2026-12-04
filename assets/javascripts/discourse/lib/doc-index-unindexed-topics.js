@@ -43,7 +43,7 @@ export function topicIdFromHref(href) {
 /**
  * The topic ids the draft's links carry, and the hrefs of links without one
  * for the server to resolve the same way it does on save. Sorted and unique, so equal
- * drafts compare equal. A link still being edited has no settled href yet.
+ * drafts compare equal.
  */
 export function draftTopicReferences(sections) {
   const topicIds = new Set();
@@ -54,7 +54,7 @@ export function draftTopicReferences(sections) {
       const topicId = Number(link.topic_id);
       if (Number.isInteger(topicId) && topicId > 0) {
         topicIds.add(topicId);
-      } else if (!link.isEditing) {
+      } else {
         const href = sameSiteDraftHref(link.href);
         if (href) {
           hrefs.add(href);
@@ -104,6 +104,8 @@ export async function fetchUnindexedTopics(
       type: "POST",
       contentType: "application/json",
       data: JSON.stringify(data),
+      ignoreUnsent: false,
+      timeout: 30_000,
     }
   );
 
@@ -123,6 +125,7 @@ export async function fetchUnindexedTopics(
 export class UnindexedTopicsCounter {
   /** Stale while `isLoading`: it may decide visibility, never a shown number. */
   @tracked count = null;
+  @tracked subcategoryCount = 0;
   @tracked isLoading = false;
 
   #categoryId;
@@ -144,6 +147,7 @@ export class UnindexedTopicsCounter {
       query.references.topicIds,
       query.references.hrefs,
       !!query.includeSubcategories,
+      !!query.checkSubcategories,
     ]);
     if (key === this.#key && !force) {
       return;
@@ -179,13 +183,26 @@ export class UnindexedTopicsCounter {
         ...query,
         countOnly: true,
       });
+      if (!isCurrent()) {
+        return;
+      }
+      const subcategories =
+        totalCount === 0 && query.checkSubcategories
+          ? await fetchUnindexedTopics(this.#categoryId, {
+              ...query,
+              includeSubcategories: true,
+              countOnly: true,
+            })
+          : null;
       if (isCurrent()) {
+        this.subcategoryCount = subcategories?.totalCount ?? 0;
         this.count = totalCount;
       }
     } catch {
       // Advisory only: a failed count hides the tip rather than raising an error.
       if (isCurrent()) {
         this.count = null;
+        this.subcategoryCount = 0;
         this.#key = null;
       }
     } finally {

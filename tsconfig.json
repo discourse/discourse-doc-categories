@@ -4,6 +4,7 @@
     "admin/assets/javascripts/**/*",
     "assets/javascripts/**/*",
     "test/javascripts/**/*",
+    "type-tests/**/*.ts",
     "node_modules/discourse/declarations/**/*"
   ],
   "compilerOptions": {

@@ -1,3 +1,26 @@
+export function topicLinkAttributes(topic) {
+  const title = topic.title || topic.fancy_title;
+  return {
+    type: "topic",
+    topic_id: topic.id,
+    href: topic.slug ? `/t/${topic.slug}/${topic.id}` : `/t/${topic.id}`,
+    title,
+    topicTitle: title,
+    autoTitle: true,
+  };
+}
+
+export function hasSidebarLinks(items) {
+  return (
+    items?.some(
+      (item) =>
+        item.type === "link" ||
+        item.links?.length ||
+        hasSidebarLinks(item.items)
+    ) ?? false
+  );
+}
+
 export function isIndexSection(item) {
   return Array.isArray(item.items);
 }
