@@ -33,6 +33,7 @@ import {
   isIndexSection,
   sectionEntries,
   sectionHeight,
+  sectionLinkCount,
   sectionLinks,
   topicLinkAttributes,
 } from "../../lib/doc-index-tree.js";
@@ -49,19 +50,10 @@ import OrganizationModal from "./organization-modal.gjs";
 import { IndexEditorSection, SECTION_DRAG_TYPE } from "./section.gjs";
 import UnindexedTopicsModal from "./unindexed-topics-modal.gjs";
 
-/** The destination that creates a section rather than naming one. */
 const NEW_SECTION = "new";
 const ROOT_LIST = "doc-index-root";
 
-/**
- * A stable string identity per section, for the reorderable group to address
- * its members by.
- *
- * Sections carry a server `id` only once saved, so a new one has none and two
- * new ones would collide on `null`. Held outside the section rather than as a
- * field on it, so it never reaches the serializer or the transient-data
- * round-trip.
- */
+/** Unsaved sections need distinct IDs in the reorderable group. */
 const SECTION_UIDS = new WeakMap();
 let nextSectionUid = 0;
 
@@ -101,8 +93,7 @@ function editorGroup(group, editor) {
     registerMember(member) {
       return group.registerMember({
         ...member,
-        // All lists enter batch mode together. Read that state and the labels
-        // from the editor so a parent never consumes a child's render arguments.
+        // Read from the editor to avoid tracking child render arguments in the parent list.
         disabled: () => editor.batchMode,
         listLabel: () => editor.listLabel(member.listId),
       });
@@ -159,7 +150,6 @@ const SectionRow = <template>
   </IndexEditorSection>
 </template>;
 
-/* Main index editor */
 export default class DocCategoryIndexEditor extends Component {
   @service a11y;
   @service dialog;
@@ -381,7 +371,6 @@ export default class DocCategoryIndexEditor extends Component {
       return false;
     }
 
-    // Disable when there's only one section with at most one link
     if (this.entries.length === 1) {
       return sectionLinks(this.sections[0]).length > 1;
     }
@@ -425,11 +414,6 @@ export default class DocCategoryIndexEditor extends Component {
     );
   }
 
-  /**
-   * A batch publishes the type of whatever is selected, so the rows that
-   * already accept that kind accept the batch too and no target has to learn
-   * what a batch is.
-   */
   get batchSourceType() {
     return this.selectedSections.size > 0 ? SECTION_DRAG_TYPE : LINK_DRAG_TYPE;
   }
@@ -516,7 +500,13 @@ export default class DocCategoryIndexEditor extends Component {
     const destination = this.#sectionFor(listId);
     return (
       !!destination &&
-      !this.#placementError([item], destination, [...destination.items, item])
+      !this.#placementError(
+        [item],
+        destination,
+        destination.items.includes(item)
+          ? destination.items
+          : [...destination.items, item]
+      )
     );
   }
 
@@ -573,7 +563,6 @@ export default class DocCategoryIndexEditor extends Component {
       .join(" / ");
   }
 
-  /** What to call a section, for its handle, menu entry and announcements. */
   @bind
   sectionLabel(section) {
     return this.#sectionLabel(section);
@@ -730,7 +719,6 @@ export default class DocCategoryIndexEditor extends Component {
     });
   }
 
-  /** Skips topics the draft already holds; returns `{ added }` or `{ error }`. */
   @bind
   addUnindexedTopics({ topics, destination }) {
     let section = null;
@@ -759,7 +747,7 @@ export default class DocCategoryIndexEditor extends Component {
     const topicsToAdd = topics.filter((topic) => !indexed.has(topic.id));
     const room = Math.max(
       0,
-      MAX_LINKS_PER_SECTION - (section ? sectionLinks(section).length : 0)
+      MAX_LINKS_PER_SECTION - (section ? sectionLinkCount(section) : 0)
     );
     if (topicsToAdd.length > room) {
       return {
@@ -1046,8 +1034,7 @@ export default class DocCategoryIndexEditor extends Component {
 
     if (
       destination &&
-      proposedItems.filter((item) => !isIndexSection(item)).length >
-        MAX_LINKS_PER_SECTION
+      sectionLinkCount(destination, proposedItems) > MAX_LINKS_PER_SECTION
     ) {
       return "link_limit";
     }
@@ -1132,7 +1119,6 @@ export default class DocCategoryIndexEditor extends Component {
     return true;
   }
 
-  /** What to call a section a link has just landed in. */
   #sectionLabel(section) {
     return (
       section.title?.trim() ||
@@ -1143,7 +1129,6 @@ export default class DocCategoryIndexEditor extends Component {
   }
 
   #initSections() {
-    // Restore from FormKit transient data if available (tab switch recovery)
     const saved = this.args.transientData?._docIndexEditorState;
     return saved?.length
       ? this.#readSections(saved, true)
@@ -1164,7 +1149,8 @@ export default class DocCategoryIndexEditor extends Component {
     return trackedObject({
       id: section.id ?? null,
       title,
-
+      hiddenLinkCount:
+        this.args.category?.doc_index_hidden_link_counts?.[section.id] ?? 0,
       items: trackedArray(
         items.map((item) => {
           if (item.type === "section") {
@@ -1265,7 +1251,7 @@ export default class DocCategoryIndexEditor extends Component {
       label: this.#sectionLabel(section),
       depth: ancestors.length,
       path: this.sectionPath(section, ancestors),
-      linkCount: sectionLinks(section).length,
+      linkCount: sectionLinkCount(section),
     }));
 
     if (!this.sectionLimitReached) {
@@ -1299,7 +1285,6 @@ export default class DocCategoryIndexEditor extends Component {
     return title;
   }
 
-  /** Unsaved sections have no id, so they borrow their reorder key. */
   #destinationValue(section) {
     return section.id ? String(section.id) : sectionUid(section);
   }
@@ -1311,16 +1296,7 @@ export default class DocCategoryIndexEditor extends Component {
     }
   }
 
-  /**
-   * Persists the current editor state to FormKit so it survives tab switches
-   * and is available for "Save Category". Two form fields are maintained:
-   *
-   * - `_docIndexEditorState`: Rich camelCase array used to restore the full
-   *   editor UI on tab-switch recovery (includes UI-only fields like
-   *   `topicTitle`, `autoTitle`, and `type`).
-   * - `doc_index_sections`: Lean snake_case JSON string sent to the backend
-   *   via `registerCategorySaveProperty` when "Save Category" is clicked.
-   */
+  /** FormKit restores the full editor draft across tabs. Only doc_index_sections is sent on save. */
   @bind
   _saveToTransientData() {
     this.args.captureRevision?.();
@@ -1336,16 +1312,11 @@ export default class DocCategoryIndexEditor extends Component {
   }
 
   <template>
-    {{! The page scrolls, not the editor: it has no scroll container of its own,
-        so a row dragged toward the viewport edge has to move the window or a
-        long index cannot be reordered end to end without dropping halfway. }}
     <div
       class={{dConcatClass
         "doc-category-index-editor"
         (if this.batchMode "--batch-mode")
       }}
-      {{! Untyped: the reorderable lists keep their drag tokens to themselves,
-          and this page has no drag it would be wrong to scroll for. }}
       {{dDragAndDropAutoScroll target="window"}}
       {{compactDraggedSections}}
     >

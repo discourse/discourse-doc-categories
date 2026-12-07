@@ -20,17 +20,43 @@ module DocCategories
       post = Post.find(params[:id])
       guardian.ensure_can_edit!(post)
       raise Discourse::InvalidParameters unless post.is_first_post?
-      category = Category.find(placement.require(:category_id))
-      if params[:post][:category_id].present? && params[:post][:category_id].to_i != category.id
-        raise Discourse::InvalidParameters.new(:category_id)
-      end
-      category.with_lock do
-        SidebarSetup.new(category, guardian).place_edited_topic(
-          post.topic,
-          from_section_id: placement[:from_section_id],
-          section_id: placement[:section_id],
-          new_section: placement[:new_section],
-        )
+      category_id = placement.require(:category_id)
+      topic = post.topic
+      topic.with_lock do
+        # Opposite moves update both categories' counters. Acquire their locks in ID order.
+        Index.lock_categories([topic.category_id, category_id])
+        # Core applies the requested move during the post update in this transaction.
+        destination_category_id = (params[:post][:category_id] || topic.category_id).to_s.to_i
+        destination_category_id =
+          SiteSetting.uncategorized_category_id if destination_category_id.zero?
+        PlaceTopic.call(
+          params: placement.to_unsafe_h,
+          guardian:,
+          topic:,
+          destination_category_id:,
+        ) do
+          on_failed_contract { raise Discourse::InvalidParameters.new(:doc_sidebar_placement) }
+          on_model_not_found(:category) { raise Discourse::NotFound }
+          on_model_not_found(:destination) { raise Discourse::NotFound }
+          on_failed_policy(:can_edit_index) { raise Discourse::InvalidAccess }
+          on_failed_policy(:category_matches) do
+            raise Discourse::InvalidParameters.new(:category_id)
+          end
+          on_failed_policy(:topic_eligible) do
+            raise Discourse::InvalidParameters.new(
+                    I18n.t("doc_categories.errors.index_editor_unavailable"),
+                  )
+          end
+          on_failed_step(:resolve_root_section) do |step|
+            raise Discourse::InvalidParameters.new(step.error)
+          end
+          on_failed_step(:place_link) { |step| raise Discourse::InvalidParameters.new(step.error) }
+          on_failure do
+            raise Discourse::InvalidParameters.new(
+                    I18n.t("doc_categories.errors.index_patch_failed"),
+                  )
+          end
+        end
         yield
         raise ActiveRecord::Rollback unless response.successful?
       end

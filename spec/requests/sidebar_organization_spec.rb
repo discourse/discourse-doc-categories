@@ -12,19 +12,27 @@ RSpec.describe "Documentation sidebar organization" do
   end
 
   it "saves optional empty sections on category creation" do
-    post "/categories.json",
-         params: {
-           name: "Product guides",
-           color: "0088CC",
-           category_type: "documentation",
-           category_type_settings: {
-             doc_initial_sections: "Setup\nReference",
-           },
-         }
+    messages =
+      MessageBus.track_publish("/categories") do
+        post "/categories.json",
+             params: {
+               name: "Product guides",
+               color: "0088CC",
+               category_type: "documentation",
+               category_type_settings: {
+                 doc_initial_sections: "Setup\nReference",
+               },
+             }
+      end
     expect(response).to be_successful
     expect(
       Category.find_by!(name: "Product guides").doc_categories_index.sidebar_structure.pluck(:text),
     ).to eq(%w[Setup Reference])
+    completed =
+      messages
+        .flat_map { |message| message.data.fetch(:categories, []) }
+        .filter_map { |data| data[:doc_category_index].presence }
+    expect(completed.map { |sections| sections.pluck("text") }).to eq([%w[Setup Reference]])
   end
 
   it "adds eligible topics once when converting a category" do
@@ -84,6 +92,34 @@ RSpec.describe "Documentation sidebar organization" do
       ).to eq([response.parsed_body.fetch("topic_id")])
     end
 
+    it "rejects stale placements after Documentation is removed and accepts them when restored" do
+      type = DocCategories::Categories::Types::Documentation
+      type.configure_category(category, guardian: admin.guardian)
+      type.unconfigure_category(category, guardian: admin.guardian)
+
+      expect {
+        post "/posts.json", params: params.merge(doc_sidebar_section_id: section.id)
+      }.not_to change(Topic, :count)
+      expect(response).to have_http_status(:bad_request)
+      put "/posts/#{topic.first_post.id}.json",
+          params: {
+            post: {
+              raw: topic.first_post.raw,
+              doc_sidebar_placement: {
+                category_id: category.id,
+                new_section: "Stale",
+              },
+            },
+          }
+      expect(response).to have_http_status(:bad_request)
+      expect(index.sidebar_sections.pluck(:id)).to eq([section.id])
+
+      type.configure_category(category, guardian: admin.guardian)
+      post "/posts.json", params: params.merge(doc_sidebar_section_id: section.id)
+      expect(response).to be_successful
+      expect(section.sidebar_links.pluck(:topic_id)).to eq([response.parsed_body.fetch("topic_id")])
+    end
+
     it "keeps the topic unpublished if its section disappeared" do
       expect {
         post "/posts.json", params: params.merge(doc_sidebar_section_id: 999_999)
@@ -114,6 +150,61 @@ RSpec.describe "Documentation sidebar organization" do
     fab!(:section) { Fabricate(:doc_categories_sidebar_section, index:) }
     let(:path) { "/posts/#{topic.first_post.id}.json" }
     let(:placement) { { category_id: category.id, new_section: "New guides" } }
+
+    context "when the edit also moves the topic to the sidebar's category" do
+      fab!(:source) { Fabricate(:private_category, group: Fabricate(:group)) }
+      fab!(:moved_topic) { Fabricate(:topic_with_op, category: source) }
+      let(:path) { "/posts/#{moved_topic.first_post.id}.json" }
+      let(:edit) do
+        {
+          raw: "This is the updated installation guide.",
+          category_id: category.id,
+          doc_sidebar_placement: {
+            category_id: category.id,
+            section_id: section.id,
+          },
+        }
+      end
+
+      it "moves, edits and places the topic in one request" do
+        put path, params: { post: edit }
+        expect(response).to be_successful
+        expect(moved_topic.reload.category_id).to eq(category.id)
+        expect(moved_topic.first_post.raw).to eq(edit[:raw])
+        expect(section.sidebar_links.pluck(:topic_id)).to eq([moved_topic.id])
+      end
+
+      it "rolls back the placement when the post edit fails" do
+        put path, params: { post: edit.merge(raw: "x", doc_sidebar_placement: placement) }
+        expect(response.status).to eq(422)
+        expect(index.sidebar_sections.pluck(:id)).to eq([section.id])
+        expect(moved_topic.reload.category_id).to eq(source.id)
+      end
+
+      it "preserves the category and post when the placement is stale" do
+        original_raw = moved_topic.first_post.raw
+        stale = placement.merge(from_section_id: section.id)
+        put path, params: { post: edit.merge(doc_sidebar_placement: stale) }
+        expect(response).to have_http_status(:bad_request)
+        expect(index.sidebar_sections.pluck(:id)).to eq([section.id])
+        expect(moved_topic.reload.category_id).to eq(source.id)
+        expect(moved_topic.first_post.raw).to eq(original_raw)
+      end
+
+      it "rejects a placement for a different destination category" do
+        put path, params: { post: edit.merge(category_id: source.id) }
+        expect(response).to have_http_status(:bad_request)
+        expect(moved_topic.reload.category_id).to eq(source.id)
+        expect(section.sidebar_links).to be_empty
+      end
+
+      it "keeps a category definition topic in its own category" do
+        definition = Fabricate(:category_with_definition).topic
+        put "/posts/#{definition.first_post.id}.json", params: { post: edit }
+        expect(response).to have_http_status(:bad_request)
+        expect(section.sidebar_links).to be_empty
+      end
+    end
 
     it "waits for a successful edit before committing a new section and can clear it" do
       expect {

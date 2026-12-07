@@ -9,6 +9,11 @@ module ::DocCategories
                      foreign_key: :category_id,
                      dependent: :destroy
       end
+
+      def doc_categories_visual_index_active?
+        return false unless doc_categories_index&.mode_direct?
+        !DocCategories::Categories::Types::Documentation.removed_from?(self)
+      end
     end
   end
 end

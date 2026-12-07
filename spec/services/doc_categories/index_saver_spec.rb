@@ -370,7 +370,6 @@ RSpec.describe DocCategories::IndexSaver do
         topic = Fabricate(:topic, category: category)
         Fabricate(:doc_categories_index, category: category, index_topic: topic)
 
-        # Topic mode blocks the policy, so this fails — index untouched
         result = described_class.call(params: { category_id: category.id, sections: [] })
         expect(DocCategories::Index.find_by(category_id: category.id)).to be_present
       end

@@ -1,5 +1,6 @@
 import { click, render, settled } from "@ember/test-helpers";
 import { module, test } from "qunit";
+import sinon from "sinon";
 import { setupRenderingTest } from "discourse/tests/helpers/component-test";
 import pretender, { response } from "discourse/tests/helpers/create-pretender";
 import { i18n } from "discourse-i18n";
@@ -18,15 +19,17 @@ function links(count) {
   }));
 }
 
-async function renderEditor(data) {
+async function renderEditor(data, { category, transientData } = {}) {
   let editor;
   const capture = (instance) => (editor = instance);
   await render(
     <template>
       <DocCategoryIndexEditor
+        @category={{category}}
         @categoryId={{1}}
         @indexData={{data}}
         @onRegisterEditor={{capture}}
+        @transientData={{transientData}}
       />
     </template>
   );
@@ -153,10 +156,73 @@ module(
       assert.strictEqual(destination.items.length, MAX_LINKS_PER_SECTION);
     });
 
+    test("hidden links occupy slots for adding, reviewing, and moving topics", async function (assert) {
+      const editor = await renderEditor(
+        [
+          { id: 10, text: "Guides", links: links(1) },
+          { id: 11, text: "Source", links: links(1) },
+        ],
+        {
+          category: {
+            doc_index_hidden_link_counts: { 10: MAX_LINKS_PER_SECTION - 2 },
+          },
+        }
+      );
+      const [guides, source] = editor.sections;
+      const show = sinon.stub(this.owner.lookup("service:modal"), "show");
+      editor.reviewUnindexedTopics(guides);
+      const destination = show.firstCall.args[1].model.destinations.find(
+        (option) => option.value === "10"
+      );
+      assert.strictEqual(destination.linkCount, MAX_LINKS_PER_SECTION - 1);
+      const topics = [
+        { id: 7, title: "Install" },
+        { id: 8, title: "Configure" },
+      ];
+      const add = (selection) =>
+        editor.addUnindexedTopics({ topics: selection, destination: "10" });
+      assert.strictEqual(
+        add(topics).error,
+        i18n(`${PREFIX}.unindexed_topics.section_room`, {
+          section: "Guides",
+          count: 1,
+        })
+      );
+      assert.deepEqual(add(topics.slice(0, 1)), { added: 1 });
+      await settled();
+      assert
+        .dom(".doc-category-index-editor__capacity-message")
+        .hasText(
+          i18n(`${PREFIX}.link_limit`, { count: MAX_LINKS_PER_SECTION })
+        );
+
+      editor.selectedItems.add(source.items[0]);
+      editor.batchReorderItems(null, guides, false);
+      assert.strictEqual(source.items.length, 1);
+      guides.items.pop();
+      editor.batchReorderItems(null, guides, false);
+      assert.strictEqual(source.items.length, 0);
+      assert.strictEqual(guides.items.length, 2);
+    });
+
     test("reports a validation error for an oversized restored draft", async function (assert) {
-      const editor = await renderEditor([
-        { text: "Oversized", links: links(MAX_LINKS_PER_SECTION + 1) },
-      ]);
+      const editor = await renderEditor([], {
+        category: {
+          doc_index_hidden_link_counts: { 10: MAX_LINKS_PER_SECTION - 1 },
+        },
+        transientData: {
+          _docIndexEditorState: [
+            {
+              id: 10,
+              title: "Guides",
+              items: [
+                { type: "manual", title: "One", href: "/one" },
+                { type: "manual", title: "Two", href: "/two" },
+              ],
+            },
+          ],
+        },
+      });
       assert.true(
         editor.validationErrors.includes(
           i18n(`${PREFIX}.link_limit`, { count: MAX_LINKS_PER_SECTION })

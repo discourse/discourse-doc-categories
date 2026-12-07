@@ -1,14 +1,5 @@
 # frozen_string_literal: true
 
-# The keyboard path to reordering. A drag is unreachable by keyboard, so without
-# it the editor's only route to an order has no keyboard route at all, and that
-# is what these specs pin: the outcomes, not the wiring.
-#
-# A move is the shared list's two steps — open the row's handle menu, choose a
-# destination — and rows are addressed through the accessible name of their
-# handle, which is what a screen reader user navigates by. A selector built from
-# a row's position would follow whichever row moved into it, which is precisely
-# what a reorder changes.
 describe "Doc Category Index Editor | keyboard reordering" do
   fab!(:admin)
   fab!(:category, :documentation_category)
@@ -154,11 +145,14 @@ describe "Doc Category Index Editor | keyboard reordering" do
       sidebar = PageObjects::Components::NavigationMenu::Sidebar.new
       expect(page).to have_css(nested_link, text: "Sidebar items")
 
-      find_field("Section title", with: "Sidebar").fill_in(with: "Reference")
+      editor.rename_section("Sidebar", to: "Reference")
       section_prefix =
         "discourse-docs-sidebar__guides/discourse-docs-sidebar__docs/discourse-docs-sidebar__"
       expect(sidebar).to have_section("#{section_prefix}reference")
-      expect(DocCategories::SidebarSection.exists?(title: "Reference")).to eq(false)
+      editor.within_saved_index(category) do
+        expect(sidebar).to have_section("#{section_prefix}sidebar")
+        expect(sidebar).to have_no_section("#{section_prefix}reference")
+      end
 
       PageObjects::Components::DFloatingControlBar.new.click_discard
       expect(sidebar).to have_section("#{section_prefix}sidebar")
@@ -168,6 +162,8 @@ describe "Doc Category Index Editor | keyboard reordering" do
       expect(sidebar).to have_no_section("discourse-docs-sidebar__guides")
 
       visit(category.url)
+      expect(sidebar).to have_section("#{section_prefix}sidebar")
+      expect(sidebar).to have_no_section("#{section_prefix}reference")
       expect(page).to have_css(nested_link, text: "Sidebar items")
     end
 

@@ -18,13 +18,13 @@ import { i18n } from "discourse-i18n";
 import { MAX_LINKS_PER_SECTION } from "../../lib/constants.js";
 import {
   isIndexSection,
+  sectionLinkCount,
   sectionLinks,
   topicLinkAttributes,
 } from "../../lib/doc-index-tree.js";
 import DocCategoryTopicChooser from "../doc-category-topic-chooser.js";
 import { IndexEditorLink, LINK_DRAG_TYPE } from "./link.gjs";
 
-/** What a dragged batch selection of sections publishes. */
 export const SECTION_DRAG_TYPE = "doc-index-section";
 
 export class IndexEditorSection extends Component {
@@ -32,10 +32,6 @@ export class IndexEditorSection extends Component {
 
   @tracked topicChooserContent = [];
 
-  /**
-   * Held on the section rather than here, so the editor can open one it has
-   * just sent a link into. Never serialized: the writer names its fields.
-   */
   get collapsed() {
     return !!this.args.section.collapsed;
   }
@@ -58,18 +54,12 @@ export class IndexEditorSection extends Component {
   }
 
   get linkCount() {
-    return sectionLinks(this.args.section).length;
+    return sectionLinkCount(this.args.section);
   }
 
-  /**
-   * Whether the section's body has to show a drop slot of its own. A section
-   * with no links has no row to aim at, so the body is what a batch lands on,
-   * and in batch mode the links list that would otherwise mark itself as an
-   * empty drop target is switched off. Without a slot the body has no height,
-   * leaving a live target nothing can be dropped onto.
-   */
+  /** Empty sections need a drop target while batch mode disables the reorderable list. */
   get showsBatchDropSlot() {
-    return this.args.batchMode && this.linkCount === 0;
+    return this.args.batchMode && sectionLinks(this.args.section).length === 0;
   }
 
   get hasDuplicateLinks() {
@@ -160,26 +150,16 @@ export class IndexEditorSection extends Component {
     return this.collapsed && !source.element.contains(element);
   }
 
-  /**
-   * Opens a collapsed section once a drag has dwelled over it, so its rows can
-   * be aimed at. Never re-collapsed: the reader was heading in.
-   */
   @action
   expandForDrag() {
     this.collapsed = false;
   }
 
-  /** Whether a batch selection of sections may land on this one. */
   @action
   canDropBatchSections() {
     return this.args.batchMode && this.args.batchDragType === "sections";
   }
 
-  /**
-   * Whether a batch selection of links may land in this section's body. Only
-   * the batch path asks: an ordinary link aims at a row, or at the links list
-   * itself when the section has none.
-   */
   @action
   canDropBatchLinks() {
     return this.args.batchMode && this.args.batchDragType === "items";
@@ -283,11 +263,6 @@ export class IndexEditorSection extends Component {
     );
   }
 
-  /**
-   * The row class, carrying the duplicate mark. On the row element rather than
-   * inside it, because that element is the list's and the mark applies to the
-   * whole row.
-   */
   @action
   itemRowClass(link) {
     if (isIndexSection(link)) {
@@ -306,8 +281,6 @@ export class IndexEditorSection extends Component {
   }
 
   <template>
-    {{! The row element belongs to the list: it carries the drag registration,
-        the class and the keyed identity, and this fills it. }}
     {{#if @batchMode}}
       <label class="doc-category-index-editor__batch-checkbox">
         <input
@@ -331,16 +304,12 @@ export class IndexEditorSection extends Component {
       }}
       data-doc-index-section={{@sectionUid}}
       role="group"
-      {{! A batch selection of sections lands here rather than on the row: the
-            row belongs to the list, which is switched off in batch mode. }}
       {{dDragAndDropTarget
         accepts=SECTION_DRAG_TYPE
         acceptsSelf=false
         canDrop=this.canDropBatchSections
         onDrop=this.onBatchSectionDrop
       }}
-      {{! A collapsed section has no rows on screen to aim at, so a link held
-            over it opens it. The dwell owns the wait and the cancelling. }}
       {{dDragDwell
         types=@group.token
         canDwell=this.canExpandForDrag
@@ -460,10 +429,6 @@ export class IndexEditorSection extends Component {
         </div>
       {{/if}}
 
-      {{! A batch selection lands in the section as a whole; a single link
-            aims at a row, or at the links list itself when there are none.
-            Fixed to `before` rather than left to resolve, so the whole body
-            reads as the target while the line stays where the links will go. }}
       <div
         aria-hidden={{if this.collapsed "true"}}
         class={{dConcatClass
@@ -479,9 +444,7 @@ export class IndexEditorSection extends Component {
           onDrop=this.onBatchLinkDrop
         }}
       >
-        {{! Rendered even while collapsed, so the section stays a registered
-              member of the group and keeps standing as a destination in every
-              other section's move menu. The body is what hides it. }}
+        {{! Keep collapsed lists registered as move destinations. }}
         {{#if this.canDropBatchSectionsInside}}
           <div
             class="doc-category-index-editor__batch-section-drop"

@@ -40,11 +40,7 @@ export function topicIdFromHref(href) {
   return match ? parseInt(match[1], 10) : null;
 }
 
-/**
- * The topic ids the draft's links carry, and the hrefs of links without one
- * for the server to resolve the same way it does on save. Sorted and unique, so equal
- * drafts compare equal.
- */
+/** Sorting makes the recount key independent of sidebar order. */
 export function draftTopicReferences(sections) {
   const topicIds = new Set();
   const hrefs = new Set();
@@ -118,12 +114,8 @@ export async function fetchUnindexedTopics(
   };
 }
 
-/**
- * Counts the topics a draft leaves out, asking again only when what the draft
- * points at or the scope changes, so reordering and retitling stay local.
- */
 export class UnindexedTopicsCounter {
-  /** Stale while `isLoading`: it may decide visibility, never a shown number. */
+  /** The previous count stays available while a recount is pending. */
   @tracked count = null;
   @tracked subcategoryCount = 0;
   @tracked isLoading = false;
@@ -199,7 +191,6 @@ export class UnindexedTopicsCounter {
         this.count = totalCount;
       }
     } catch {
-      // Advisory only: a failed count hides the tip rather than raising an error.
       if (isCurrent()) {
         this.count = null;
         this.subcategoryCount = 0;

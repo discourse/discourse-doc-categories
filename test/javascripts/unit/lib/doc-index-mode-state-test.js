@@ -3,10 +3,6 @@ import { module, test } from "qunit";
 import { i18n } from "discourse-i18n";
 import DocIndexModeState from "discourse/plugins/discourse-doc-categories/discourse/lib/doc-index-mode-state";
 
-/**
- * The collaborators the state writes through. `form` records what it would send
- * to FormKit; `dialog` records requests for confirmation.
- */
 function buildCollaborators() {
   const form = {
     writes: [],
@@ -21,7 +17,6 @@ function buildCollaborators() {
   return { form, dialog };
 }
 
-/** A closed menu is the one thing every switch does before anything else. */
 function buildMenu() {
   const menu = { closed: 0, close: () => menu.closed++ };
   return menu;

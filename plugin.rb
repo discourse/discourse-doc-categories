@@ -23,7 +23,6 @@ module ::DocCategories
   PLUGIN_NAME = "discourse-doc-categories"
 
   def self.legacy_mode?
-    # disable the compatibility mode if the docs plugin is enabled
     return false if defined?(::Docs) && SiteSetting.docs_enabled
     SiteSetting.doc_categories_docs_legacy_enabled
   end
@@ -36,7 +35,6 @@ module ::DocCategories
     end
 
     def apply
-      # this method should be overridden by subclasses
       raise NotImplementedError
     end
   end
@@ -56,7 +54,6 @@ end
 require_relative "lib/doc_categories/engine"
 
 after_initialize do
-  # legacy docs
   add_to_serializer(
     :site,
     :docs_legacy_path,
@@ -76,23 +73,4 @@ after_initialize do
   end
 
   DocCategories::Initializers.apply(self)
-
-  # this plugin uses a plugin initializer pattern to (hopefully) better organize plugin API calls
-  # instead of having them all in one file.
-  #
-  # PLEASE add the plugin code into a separate file in the lib/doc_categories/initializers folder, where
-  # they can be organized by theme or feature.
-  #
-  # To create the plugin initializer file, you should follow the pattern below:
-  #
-  # module ::DocCategories
-  #   module Initializers
-  #     class SampleInitializer < Initializer
-  #       def apply
-  #         # use plugin.add_to_class, plugin.add_to_serializer, etc. here
-  #         # eg. plugin.add_to_serializer(...)
-  #       end
-  #     end
-  #   end
-  # end
 end

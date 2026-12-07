@@ -91,7 +91,6 @@ RSpec.describe "Doc index capacity" do
     )
     expect(editor).to have_no_pending_changes
 
-    # Moving out of a full section must remain possible.
     editor.move_link_to_section(section.sidebar_links.first.title, "Source")
     expect(editor).to have_links_in_section("Source", count: 3)
     editor.move_link_to_section(source_title, "Destination")

@@ -51,6 +51,11 @@ module DocCategories
         )
     end
 
+    def append_root_section!(title)
+      roots = sidebar_sections.where(parent_section_id: nil)
+      roots.create!(title:, position: (roots.maximum(:position) || -1) + 1)
+    end
+
     def sidebar_structure(include_empty: false)
       sections = sidebar_sections.includes(sidebar_links: { topic: %i[category shared_draft] }).to_a
       sections_by_parent = sections.group_by(&:parent_section_id)
@@ -71,7 +76,6 @@ module DocCategories
       mode_direct? && auto_index_section.present?
     end
 
-    # Returns an array of category IDs to source topics from for auto-indexing.
     def matching_category_ids
       ids =
         auto_index_include_subcategories ? ::Category.subcategory_ids(category_id) : [category_id]

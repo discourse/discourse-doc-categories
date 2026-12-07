@@ -17,7 +17,6 @@ import { i18n } from "discourse-i18n";
 import { topicLinkAttributes } from "../../lib/doc-index-tree.js";
 import DocCategoryTopicChooser from "../doc-category-topic-chooser.js";
 
-/** What a dragged batch selection of links publishes. */
 export const LINK_DRAG_TYPE = "doc-index-link";
 
 const LinkStatus = <template>
@@ -155,10 +154,6 @@ export class IndexEditorLink extends Component {
     this.#closeEditor();
   }
 
-  /**
-   * Where a batch selection landed. Only the batch path asks: an ordinary
-   * reorder is the list's, and this row never sees it.
-   */
   @action
   onBatchRowDrop({ position }) {
     this.args.onBatchItemDrop(
@@ -168,7 +163,6 @@ export class IndexEditorLink extends Component {
     );
   }
 
-  /** Whether a batch selection of links may land on this row. */
   @action
   canDropBatchLinks() {
     return !!this.args.isBatchDraggingItems;

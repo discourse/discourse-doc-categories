@@ -17,11 +17,6 @@ import formKit from "discourse/tests/helpers/form-kit-helper";
 import { i18n } from "discourse-i18n";
 import DocCategoryIndexEditor from "discourse/plugins/discourse-doc-categories/discourse/components/doc-category-index-editor";
 
-/**
- * The editor's own serialized shape: sections carry `text` and `links`, links
- * carry `text` and `href`. This is what the category serializer sends, not the
- * internal tracked shape the component builds from it.
- */
 function indexData() {
   return [
     {
@@ -38,12 +33,6 @@ function indexData() {
   ];
 }
 
-/**
- * Renders the editor and hands back the component instance, which it publishes
- * through `@onRegisterEditor`. Driving the batch actions through the instance
- * keeps these tests about the selection algebra rather than about which button
- * carries which icon.
- */
 async function renderEditor(data = indexData(), form, category) {
   let editor;
   const capture = (instance) => (editor = instance);
@@ -64,15 +53,10 @@ async function renderEditor(data = indexData(), form, category) {
   return editor;
 }
 
-/** Every link across every section, in order. */
 function allLinks(editor) {
   return editor.sections.flatMap((section) => section.items);
 }
 
-/**
- * Answers the unindexed-topics count the editor asks for on mount, and
- * records each request body so a test can see what was asked.
- */
 function stubUnindexedTopics(count = 0, topics = []) {
   const requests = [];
   pretender.post("/doc-categories/indexes/1/unindexed_topics", (request) => {
@@ -735,7 +719,6 @@ module(
 const UNINDEXED =
   "doc_categories.category_settings.sidebar_structure_editor.unindexed_topics";
 
-/** Saved sections with topic links, a manual topic URL and an external URL. */
 function topicIndexData() {
   return [
     {

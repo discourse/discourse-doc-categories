@@ -14,6 +14,8 @@ module DocCategories
     OPTIONAL_FIELDS = { "add_section" => %i[topic_ids placement relative_section_id] }.freeze
     PLACEMENTS = %w[before after inside].freeze
 
+    options { attribute :publish_changes, :boolean, default: true }
+
     params do
       attribute :category_id, :integer
       attribute :operation, :string
@@ -133,8 +135,10 @@ module DocCategories
       fail!(I18n.t("doc_categories.errors.index_patch_conflict"))
     end
 
-    def publish_changes(category:)
-      DocCategories::Action::PublishSidebarChanges.call(category_ids: [category.id])
+    def publish_changes(category:, options:)
+      if options.publish_changes
+        DocCategories::Action::PublishSidebarChanges.call(category_ids: [category.id])
+      end
     end
   end
 end

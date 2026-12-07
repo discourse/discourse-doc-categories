@@ -29,7 +29,6 @@ function indentStyle(depth = 0) {
   return trustHTML(`--section-depth: ${depth}`);
 }
 
-/** Nothing reaches the draft until Add, and then only through `@model.addTopics`. */
 export default class UnindexedTopicsModal extends Component {
   @tracked flash = null;
   @tracked isLoading = false;
@@ -46,7 +45,6 @@ export default class UnindexedTopicsModal extends Component {
     section_id: this.args.model.initialDestination,
   };
 
-  /** By id, so a choice survives loading more and searching. */
   selected = trackedMap();
   #formApi = null;
   #includeSubcategories = !!this.args.model.includeSubcategories;
@@ -280,7 +278,6 @@ export default class UnindexedTopicsModal extends Component {
     return `topic_${id}`;
   }
 
-  /** Drops everything the previous query produced before its replacement runs. */
   #invalidateQuery() {
     this.#sequence++;
     cancel(this.#searchTimer);

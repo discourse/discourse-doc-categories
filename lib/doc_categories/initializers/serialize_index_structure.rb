@@ -31,6 +31,10 @@ module ::DocCategories
           @doc_categories_sections = (index&.mode_direct? ? sections : sections.presence).as_json
         end
 
+        plugin.add_to_serializer(:basic_category, :doc_sidebar_placement_enabled) do
+          object.doc_categories_visual_index_active?
+        end
+
         plugin.add_to_serializer(
           :basic_category,
           :doc_index_section_limit_reached,
@@ -58,12 +62,26 @@ module ::DocCategories
           return @doc_index_editor_sections if defined?(@doc_index_editor_sections)
           index = object.doc_categories_index
           @doc_index_editor_sections =
-            if index&.mode_direct? &&
-                 !DocCategories::Categories::Types::Documentation.removed_from?(object) &&
+            if object.doc_categories_visual_index_active? &&
                  index.sidebar_sections.size >
                    SerializeIndexStructure.section_count(doc_category_index)
               index.sidebar_structure(include_empty: true).as_json
             end
+        end
+
+        plugin.add_to_serializer(
+          :category,
+          :doc_index_hidden_link_counts,
+          include_condition: -> do
+            scope&.is_admin? && object.doc_categories_index&.sidebar_available? &&
+              !DocCategories::Categories::Types::Documentation.removed_from?(object)
+          end,
+        ) do
+          object
+            .doc_categories_index
+            .hidden_links_by_section
+            .transform_values(&:size)
+            .reject { |_, count| count.zero? }
         end
 
         plugin.add_to_serializer(

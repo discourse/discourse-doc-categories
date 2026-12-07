@@ -124,13 +124,12 @@ describe "Doc Category Index Editor" do
     it "resets a custom title in its field and follows the topic title after saving" do
       index = Fabricate(:doc_categories_index, category: category, index_topic_id: -1)
       section = Fabricate(:doc_categories_sidebar_section, index: index, title: "Guides")
-      link =
-        section.sidebar_links.create!(
-          topic: topic_1,
-          href: topic_1.relative_url,
-          title: "Quick start",
-          position: 0,
-        )
+      section.sidebar_links.create!(
+        topic: topic_1,
+        href: topic_1.relative_url,
+        title: "Quick start",
+        position: 0,
+      )
       section.sidebar_links.create!(href: "/reference", title: "Reference", position: 1)
       editor.visit_doc_index_tab(category)
 
@@ -145,7 +144,9 @@ describe "Doc Category Index Editor" do
       expect(page).to have_css(".doc-category-index-editor__link-title:focus")
       expect(page).to have_no_css(".doc-category-index-editor__item-badge")
       expect(editor).to have_pending_changes
-      expect(link.reload.title).to eq("Quick start")
+      editor.within_saved_index(category) do
+        expect(editor).to have_link_order(["Quick start", "Reference"])
+      end
       topic_1.update!(title: "Updated installation guide")
       editor.save_category
       expect(editor).to have_no_pending_changes
@@ -259,7 +260,7 @@ describe "Doc Category Index Editor" do
 
     it "offers sidebar options and disables ordering for an empty index" do
       editor.visit_doc_index_tab(category).switch_to_mode("mode_direct")
-      find(".doc-category-index-editor__options-trigger").click
+      click_button("Sidebar options")
 
       within(".index-options-menu-content") do
         expect(page).to have_button("Clear sidebar", count: 1)
@@ -347,11 +348,17 @@ describe "Doc Category Index Editor" do
       expect(editor).to have_no_section_title("Linux")
       expect(editor).to have_section_title("Guides")
       expect(editor).to have_pending_changes
-      expect(index.sidebar_sections.count).to eq(3)
+      editor.within_saved_index(category) do
+        expect(editor).to have_section_order(%w[Guides Setup Linux])
+        expect(editor).to have_link_in_section(topic_1.title, "Linux")
+      end
       editor.save_category
       expect(editor).to have_no_pending_changes
-      expect(index.sidebar_sections.pluck(:title)).to eq(["Guides"])
-      expect(topic_1.reload).to be_present
+      page.refresh
+      expect(editor).to have_section_order(["Guides"])
+      expect(editor).to have_links_in_section("Guides", count: 0)
+      PageObjects::Pages::Category.new.visit(category)
+      expect(PageObjects::Components::TopicList.new).to have_topic(topic_1)
     end
 
     it "keeps batch actions and topic rows aligned in narrow subsections" do
@@ -420,7 +427,7 @@ describe "Doc Category Index Editor" do
       editor.save_category
       expect(editor).to have_no_pending_changes
 
-      find(".doc-category-index-editor__section-title").fill_in(with: "Reference")
+      editor.rename_section("Guides", to: "Reference")
       editor.edit_link("Old link")
       find(".doc-category-index-editor__link-title").fill_in(with: "API")
       find(".doc-category-index-editor__link-url").fill_in(with: "/api")
@@ -508,9 +515,9 @@ describe "Doc Category Index Editor" do
       editor.add_section(title: "Getting started")
       editor.save_category
       expect(editor).to have_no_pending_changes
-      expect(category.reload.doc_categories_index.sidebar_structure.first[:text]).to eq(
-        "Getting started",
-      )
+      page.refresh
+      expect(editor).to have_section_order(["Getting started"])
+      expect(editor).to have_links_in_section("Getting started", count: 0)
     end
   end
 

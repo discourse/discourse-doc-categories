@@ -9,6 +9,16 @@ module PageObjects
         self
       end
 
+      def within_saved_index(category)
+        tab = open_new_window(:tab)
+        within_window(tab) do
+          visit_doc_index_tab(category)
+          yield
+        end
+      ensure
+        tab&.close
+      end
+
       def switch_to_mode(mode_key)
         find(".doc-category-index-tab__mode-selector .fk-d-menu__trigger").click
         find(
@@ -68,6 +78,21 @@ module PageObjects
         self
       end
 
+      def rename_section(title, to:)
+        find("#{section_selector(title)} .doc-category-index-editor__section-title").fill_in(
+          with: to,
+        )
+      end
+
+      def toggle_section_add_menu(title)
+        find("#{section_selector(title)} .section-add-menu-trigger").click
+      end
+
+      def has_link_only_add_menu?
+        menu = find(".section-add-menu-content")
+        menu.has_button?("Topic") && menu.has_button?("Link") && menu.has_no_button?("Subsection")
+      end
+
       def add_manual_link(title:, url:)
         within all(".doc-category-index-editor__section").last do
           find(".section-add-menu-trigger").click
@@ -123,9 +148,6 @@ module PageObjects
         has_css?(".topic-chooser .select-kit-header .selected-name .name", text: topic.title)
       end
 
-      # Batch mode replaces each row's drag handle with a checkbox, so a
-      # selection is made through the row itself rather than a separate list.
-
       def toggle_batch_mode
         find(
           "button",
@@ -152,9 +174,6 @@ module PageObjects
         self
       end
 
-      # The bar reports the selection in words, which is the same thing the
-      # rows' checkboxes report visually. Asserting on it is what catches the
-      # two disagreeing.
       def has_batch_selection_count?(count)
         has_css?(
           ".doc-category-index-editor__batch-count",
@@ -190,8 +209,6 @@ module PageObjects
         ".doc-category-index-editor__batch-drag-handle"
       end
 
-      # A section with no links has nothing to aim at but the section's own
-      # body, which is the drop target the batch path relies on.
       def section_body_selector(title)
         "#{section_selector(title)} .doc-category-index-editor__section-body"
       end
@@ -218,10 +235,6 @@ module PageObjects
         self
       end
 
-      # A move is the shared list's two-step interaction: open the row's handle
-      # menu, then choose a destination. Rows are addressed by the accessible
-      # name of their handle, which is what a screen reader user navigates by
-      # and, unlike a position, is not what a reorder changes.
       def move_link(title, direction)
         link_row(title).move(direction)
         self
@@ -273,8 +286,6 @@ module PageObjects
         self
       end
 
-      # A move that crosses a section boundary destroys the row and builds a new
-      # one under the other section, so only the destination can put focus back.
       def has_focused_move_button?(title)
         has_css?("#{link_selector(title)} .d-reorderable-list__handle:focus")
       end
@@ -304,8 +315,6 @@ module PageObjects
         ".doc-category-index-editor__section-row:has(> .doc-category-index-editor__section[aria-label=#{title.to_json}])"
       end
 
-      # Link titles in render order, which is the only thing a reorder changes
-      # and so the only thing worth measuring one against.
       def link_labels
         all(".doc-category-index-editor__link-label").map(&:text)
       end
@@ -320,9 +329,7 @@ module PageObjects
         )
       end
 
-      # Counted by selector rather than through `links_in_section`, whose text
-      # reads cost several browser round trips per row. For a full section that
-      # adds up to most of a minute on a busy runner.
+      # Reading every link's text incurs a browser round trip per row.
       def has_links_in_section?(title, count:)
         has_css?("#{section_selector(title)} .doc-category-index-editor__link-label", count:)
       end
@@ -331,10 +338,6 @@ module PageObjects
         has_css?("#{section_selector(section_title)} #{link_selector(link_title)}")
       end
 
-      # Retrying matchers rather than a bare comparison against `link_labels`:
-      # `drag_and_drop` drives the browser directly and so skips Capybara's
-      # settle, meaning an order read straight after a drop can still be the
-      # order from before it.
       def has_link_order?(titles)
         has_css?(".doc-category-index-editor__link-label", count: titles.size) &&
           link_labels == titles
@@ -347,7 +350,6 @@ module PageObjects
 
       private
 
-      # Core's page object tracks the save bar's markup, which core is free to rename.
       def changes_banner
         PageObjects::Components::AdminChangesBanner.new
       end

@@ -71,14 +71,18 @@ RSpec.describe "Review unindexed documentation topics" do
       expect(page).to have_no_content(indexed_topic.title)
       click_button("Apply to editor")
     end
-    expect(editor).to have_section_title("All topics")
-    expect(category.doc_categories_index.indexed_topic_ids).to contain_exactly(indexed_topic.id)
+    expect(editor).to have_link_in_section(missing_topic.title, "All topics")
+    editor.within_saved_index(category) do
+      expect(editor).to have_link_order([indexed_topic.title, "External reference"])
+      expect(editor).to have_no_section_title("All topics")
+    end
     editor.save_category
     expect(editor).to have_no_pending_changes
-    expect(category.reload.doc_categories_index.indexed_topic_ids).to contain_exactly(
-      indexed_topic.id,
-      missing_topic.id,
+    page.refresh
+    expect(editor).to have_link_order(
+      [indexed_topic.title, "External reference", missing_topic.title],
     )
+    expect(editor).to have_link_in_section(missing_topic.title, "All topics")
   end
 
   it "explains when linked topics have zero views or no counts are available" do
@@ -116,14 +120,19 @@ RSpec.describe "Review unindexed documentation topics" do
       click_button("Cancel")
     end
     expect(editor).to have_no_pending_changes
+    expect(editor).to have_section_order(["Start here", "Reference"])
 
     click_button("Sidebar options")
     click_button("Order topics by view count")
     click_button("Apply to editor")
-    expect(index.sidebar_sections.first.title).to eq("Start here")
+    expect(editor).to have_section_order(["Reference", "Start here"])
+    editor.within_saved_index(category) do
+      expect(editor).to have_section_order(["Start here", "Reference"])
+    end
     editor.save_category
     expect(editor).to have_no_pending_changes
-    expect(index.sidebar_sections.reload.pluck(:title)).to eq(["Reference", "Start here"])
+    page.refresh
+    expect(editor).to have_section_order(["Reference", "Start here"])
 
     click_button("Sidebar options")
     click_button("Order topics by view count")
@@ -158,7 +167,7 @@ RSpec.describe "Review unindexed documentation topics" do
 
     it "blocks private topic IDs when adding and private topic URLs when replacing" do
       editor.visit_doc_index_tab(category)
-      find(".section-add-menu-trigger", match: :first).click
+      editor.toggle_section_add_menu("Start here")
       within(".section-add-menu-content") { click_button("Topic", exact: true) }
       chooser =
         PageObjects::Components::SelectKit.new(
@@ -194,7 +203,7 @@ RSpec.describe "Review unindexed documentation topics" do
     editor.visit_doc_index_tab(category)
     expect(page).to have_button("Review subcategory topics")
     expect(page).to have_no_button("Add all topics")
-    find(".section-add-menu-trigger", match: :first).click
+    editor.toggle_section_add_menu("Start here")
     find(".doc-category-index-editor__review-section-topics").click
     form = PageObjects::Components::FormKit.new(".doc-category-unindexed-topics .form-kit")
     expect(form.field("include_subcategories").value).to eq(true)

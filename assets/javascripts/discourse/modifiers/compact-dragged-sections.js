@@ -56,8 +56,7 @@ export default modifier((editor) => {
     }
   }
 
-  // The list handles dragstart on document. Fold an accepted drag before
-  // the browser takes its preview, then restore even if its source moves.
+  // Listen on window so the list can accept the drag on document before the browser captures its preview.
   window.addEventListener("dragstart", fold);
   editor.addEventListener("pointerdown", prepareTouch);
   const stopMonitor = registerDragAndDropMonitor(() => ({ onDrop: restore }));

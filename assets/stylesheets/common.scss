@@ -141,13 +141,6 @@
   }
 }
 
-// Simple mode
-//
-// NOTE: selectors below (.post__topic-map, .topic-meta-data, .post-menu-area,
-// etc.) match Core's rendered post and topic-list markup. Keep them in sync if
-// Core's class names change.
-
-// Simple mode: topic list
 .topic-list.doc-simple-mode {
   .topic-list-item.visited a.title:not(.badge-notification) {
     color: var(--primary);
@@ -159,7 +152,6 @@
   }
 }
 
-// Simple mode: topic view
 body.doc-simple-mode {
   &--collapsed {
     .timeline-container {
@@ -225,7 +217,6 @@ body.doc-simple-mode {
   margin-bottom: 1em;
 }
 
-/* Doc category index tab */
 .doc-category-index-tab {
   border: 0;
   margin: 0;
@@ -313,7 +304,6 @@ body.doc-simple-mode {
   }
 }
 
-/* Doc category index editor */
 .doc-category-index-editor {
   --doc-index-section-gap: var(--space-3);
   --doc-index-section-padding: var(--space-3);
@@ -413,9 +403,6 @@ body.doc-simple-mode {
     }
   }
 
-  /* The dragging and insertion-line treatments come from the shared drag
-     primitives now, keyed off the attributes their registrations stamp. */
-
   &__section-row {
     display: flex;
     align-items: flex-start;
@@ -431,11 +418,7 @@ body.doc-simple-mode {
       outline-offset: -2px;
     }
 
-    /* Sections are spaced apart rather than adjacent, so a line sitting against
-       a row edge lands nearer one section than the other and the same slot
-       draws in two places depending on which row answered. Centred in the gap,
-       "after this one" and "before the next" share a position. */
-
+    /* Adjacent rows share one insertion line in the middle of the gap. */
     &[data-drop-target].--drag-above::before {
       top: calc(var(--doc-index-section-gap) / -2 - 1px);
     }
@@ -488,7 +471,6 @@ body.doc-simple-mode {
     font-size: var(--font-down-1);
     margin-top: 0.25em;
 
-    /* Align with the input next to the collapse button */
     .doc-category-index-editor__section > & {
       margin-inline-start: var(--doc-index-title-offset);
     }
@@ -589,15 +571,11 @@ body.doc-simple-mode {
   &__link-count {
     background: var(--primary-low);
     color: var(--primary-high);
-    border-radius: 10px; /* pill shape */
+    border-radius: 10px;
     padding: 0.1em 0.5em;
     font-size: var(--font-down-1);
     flex-shrink: 0;
   }
-
-  /* No reserved border: the into-this-section mark is an outline from the drag
-     primitives, which costs no layout, where the old one was a top border this
-     had to keep space for. */
 
   &__section-body {
     margin-block-start: var(--space-2);
@@ -619,7 +597,6 @@ body.doc-simple-mode {
       visibility: hidden;
     }
 
-    /* Empty sections still need a visible target for a batch drop. */
     &.--batch-drop-slot:not(.--collapsed) {
       min-height: 2.5em;
       outline: 1px dashed var(--primary-low);
@@ -647,8 +624,6 @@ body.doc-simple-mode {
     > .doc-category-index-editor__section-row {
       margin-block: var(--space-1);
       margin-inline-start: var(--doc-index-title-offset);
-
-      /* Nested sections meet the parent's trailing border on the menu column. */
       margin-inline-end: calc(-1 * var(--doc-index-section-inset));
 
       .--batch-mode & {
@@ -1050,17 +1025,11 @@ body.doc-simple-mode {
     margin-inline-start: calc(var(--section-depth) * var(--space-4));
   }
 
-  /* FormKit lays a checkbox group out in a row, which suits a few options but
-     not a list of topics. The group forwards no class, hence the descendant. */
-
   .form-kit__checkbox-group {
     flex-direction: column;
     gap: 0.5em;
     width: 100%;
   }
-
-  /* The open-in-new-tab link sits beside the checkbox rather than inside its
-     label, where a click would also toggle the checkbox. */
 
   &__topic.form-kit__field .form-kit__container-content {
     flex-direction: row;
@@ -1117,11 +1086,7 @@ body.doc-simple-mode {
   }
 }
 
-/*
-  Dropdowns from the editor portal to #d-menu-portals,
-  which sits below the modal in z-order. Raise them above the modal overlay.
-*/
-
+/* The menu portal sits below the modal overlay by default. */
 .fk-d-menu.index-options-menu-content,
 .fk-d-menu.section-add-menu-content {
   z-index: z("modal", "dialog");

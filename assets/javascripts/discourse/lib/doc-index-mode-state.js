@@ -8,11 +8,6 @@ const MODE_NONE = "none";
 const MODE_TOPIC = "topic";
 const MODE_DIRECT = "direct";
 
-/**
- * State manager for the doc index mode selector, used by the category edit tab
- * (DocCategoryIndexTab). Encapsulates mode tracking, mode switching with
- * confirmation dialogs, topic loading, and topic validation.
- */
 export default class DocIndexModeState {
   @tracked mode;
   @tracked indexTopic = null;
@@ -74,12 +69,6 @@ export default class DocIndexModeState {
     return this.mode === MODE_DIRECT;
   }
 
-  /**
-   * The nearest ancestor whose index this category displays, or null when the
-   * category has an index of its own or no ancestor supplies one. The sidebar
-   * resolves an index the same way, so a category with none of its own is not
-   * necessarily showing nothing.
-   */
   get inheritedIndexCategory() {
     if (!this.isNoneMode) {
       return null;
@@ -244,8 +233,7 @@ export default class DocIndexModeState {
     this.captureRevision();
     this.mode = MODE_NONE;
     this.#form.set("doc_index_topic_id", null);
-    // An empty array rather than null: the backend skips a blank value and
-    // saves an empty one, so this is what actually clears the stored index.
+    // An empty array clears the saved index.
     this.#form.set("doc_index_sections", "[]");
   }
 
@@ -253,8 +241,7 @@ export default class DocIndexModeState {
     this.captureRevision();
     this.mode = MODE_TOPIC;
     this.#form.set("doc_index_topic_id", null);
-    // Null rather than an empty array: the topic owns the index from here, and
-    // sending sections would be refused as not topic managed.
+    // Null skips the section update so the index topic can supply its own links.
     this.#form.set("doc_index_sections", null);
   }
 }

@@ -1,3 +1,4 @@
+import { get } from "@ember/object";
 import { i18n } from "discourse-i18n";
 import { MAX_LINKS_PER_SECTION } from "./constants.js";
 import { topicIdFromHref } from "./doc-index-unindexed-topics.js";
@@ -11,7 +12,7 @@ export function canPlaceTopic(model, currentUser, settings) {
         model.topic?.visible &&
         !model.topic.is_shared_draft)) &&
     !model.unlistTopic &&
-    model.category?.doc_index_topic_id === -1
+    get(model, "category.doc_sidebar_placement_enabled")
   );
 }
 

@@ -399,7 +399,6 @@ describe "Doc Category Sidebar" do
       site_wide_search = page.find(".docs-sidebar-suggested-site-search")
       expect(site_wide_search[:href]).to end_with("/search?q=missing")
 
-      # for subcategories
       create_doc_categories_index(
         category: documentation_subcategory,
         index_topic: Fabricate(:topic, category: documentation_subcategory),
@@ -415,7 +414,6 @@ describe "Doc Category Sidebar" do
         "/search?q=missing%20%23#{documentation_category.slug}%3A#{documentation_subcategory.slug}",
       )
 
-      # for 3 levels deep
       visit("/c/#{documentation_subsubcategory.id}")
       create_doc_categories_index(
         category: documentation_subsubcategory,

@@ -19,10 +19,6 @@ function topic(id, categoryId = 1) {
   };
 }
 
-/**
- * Serves `total` candidates fifty to a page and records each request body.
- * `answer` may override a reply with a payload, an error status, or a delay.
- */
 function stubCandidates(total, answer = () => null) {
   const requests = [];
   pretender.post(
@@ -59,7 +55,6 @@ function stubCandidates(total, answer = () => null) {
   return requests;
 }
 
-/** Types without waiting, so two edits can land inside one debounce window. */
 function typeInto(input, text) {
   input.value = text;
   input.dispatchEvent(new Event("input", { bubbles: true }));

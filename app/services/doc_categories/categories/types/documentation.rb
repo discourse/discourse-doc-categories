@@ -43,6 +43,7 @@ module DocCategories
             category.with_lock do
               values = configuration_values || {}
               values = values.with_indifferent_access if values.is_a?(Hash)
+              index_activated = false
               # Category edits echo the setup fields without the type's activation field.
               # Reapplying those defaults would turn a disabled sidebar back on.
               if !category_matches?(category) || values.empty? || values.key?(CUSTOM_FIELD)
@@ -56,16 +57,33 @@ module DocCategories
                       topic_id: DocCategories::Index::INDEX_TOPIC_ID_DIRECT,
                     },
                   )
+                  index_activated = true
                 end
               end
 
               titles = values[:doc_initial_sections]
               add_topics = ActiveModel::Type::Boolean.new.cast(values[:doc_include_topics])
               if titles.present? || add_topics
-                unless guardian.is_admin? && guardian.can_see?(category)
-                  raise Discourse::InvalidAccess
+                # Activating the index already schedules its post-commit broadcast.
+                SidebarSetup.call(
+                  guardian:,
+                  params: {
+                    category_id: category.id,
+                    doc_initial_sections: titles,
+                    doc_include_topics: add_topics,
+                  },
+                  options: {
+                    publish_changes: !index_activated,
+                  },
+                ) do
+                  on_failed_contract do |contract|
+                    raise Discourse::InvalidParameters.new(contract.errors.attribute_names.first)
+                  end
+                  on_failed_step(:plan_sections) do |step|
+                    raise Discourse::InvalidParameters.new(step.error)
+                  end
+                  on_failure { raise Discourse::InvalidAccess }
                 end
-                SidebarSetup.new(category, guardian).apply(titles:, add_topics:)
               end
             end
           end

@@ -117,17 +117,12 @@ module ::DocCategories
             raise Discourse::InvalidParameters.new(:doc_index_sections)
           end
 
-          # When the value is blank, there's nothing to save or clear. This
-          # happens in topic mode where the frontend sends a null value for
-          # doc_index_sections. Calling IndexSaver here would fail with the
-          # not_topic_managed policy since the index was just switched to topic
-          # mode by the doc_index_topic_id callback.
+          # Topic mode submits null here after the index topic has been assigned.
           next if data.nil?
 
           sections = data.is_a?(::Hash) ? data["sections"] : data
           raise Discourse::InvalidParameters.new(:doc_index_sections) if !sections.is_a?(::Array)
 
-          # Gate: require the index editor setting unless the category is already in direct mode
           if !SiteSetting.doc_categories_index_editor && sections.present?
             index = DocCategories::Index.find_by(category_id: category.id)
             raise Discourse::InvalidAccess if index.nil? || !index.mode_direct?

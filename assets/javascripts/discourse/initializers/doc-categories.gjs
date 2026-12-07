@@ -107,9 +107,6 @@ export default {
           const state = getState(postStream);
 
           if (state.expanded === undefined) {
-            // First load for this postStream. When the user navigated directly
-            // to a reply URL (e.g., /t/slug/id/4), start expanded so they see
-            // the full thread.
             const enteredOnReply =
               postStream.loadingNearPost != null &&
               postStream.loadingNearPost > 1;
@@ -157,12 +154,7 @@ export default {
         }
       );
 
-      // Own replies should be visible immediately rather than flashing and
-      // then getting swallowed back behind "Show xx comments". While
-      // collapsed, the stream only has the OP loaded, so committing a reply
-      // several posts ahead (post_number-wise) leaves a gap of un-fetched
-      // posts between the OP and the new reply. Force an authoritative
-      // reload of that window instead of trying to reconstruct it locally.
+      // A new reply can be several posts beyond the collapsed stream's last loaded post.
       api.onAppEvent("post:created", async (post) => {
         const postStream =
           post.topic?.postStream ??

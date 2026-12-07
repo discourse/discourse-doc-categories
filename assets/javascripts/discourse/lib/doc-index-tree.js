@@ -25,10 +25,12 @@ export function isIndexSection(item) {
   return Array.isArray(item.items);
 }
 
-export function sectionLinks(section) {
-  return (
-    section.items?.filter((item) => !isIndexSection(item)) ?? section.links
-  );
+export function sectionLinks(section, items = section.items) {
+  return items?.filter((item) => !isIndexSection(item)) ?? section.links;
+}
+
+export function sectionLinkCount(section, items) {
+  return sectionLinks(section, items).length + (section.hiddenLinkCount ?? 0);
 }
 
 export function* sectionEntries(sections, ancestors = []) {

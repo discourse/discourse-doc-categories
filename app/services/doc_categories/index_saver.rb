@@ -26,7 +26,6 @@ module DocCategories
 
       def built_sections(auto_index_section_id:, hidden_links:)
         roots = (sections || []).map(&:symbolize_keys)
-        # The existing section ID is the only way to retain the stored designation.
         auto_index_position =
           if auto_index_section_id
             roots.index { |section| section[:id].to_s == auto_index_section_id.to_s }

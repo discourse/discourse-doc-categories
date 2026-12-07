@@ -1,27 +1,11 @@
 # frozen_string_literal: true
 
-# Characterization of the index editor's drag behaviour, written against the
-# hand-rolled implementation so it can hold that behaviour still while the
-# implementation is replaced by core's drag primitives. Nothing here names how a
-# drag is wired: it drives real pointer input and asserts on the resulting order,
-# so it is worth the same either side of that change.
-#
-# Real drags rather than synthetic events, deliberately. A synthetic sequence
-# asserts that the handlers a test dispatches to are the handlers the browser
-# would have reached, which is the one thing a rewrite of the event plumbing
-# changes.
-#
-# Selectors are built with Playwright's `:has-text()` rather than a position: an
-# index is exactly what a reorder changes, so a selector built from one would
-# follow the row it was meant to pin.
 describe "Doc Category Index Editor | dragging" do
   fab!(:admin)
   fab!(:category, :documentation_category)
 
   let(:editor) { PageObjects::Components::DocIndexEditor.new }
 
-  # Above and below the target's midpoint. Its centre is the ambiguous point and
-  # resolves the same way every time, so a before/after drop has to aim off it.
   let(:above) { { x: 40, y: 4 } }
   let(:below) do
     { x: 40, y: find(editor.link_selector("Second")).evaluate_script("this.clientHeight - 4") }
@@ -30,15 +14,9 @@ describe "Doc Category Index Editor | dragging" do
   let(:first_link) { ".doc-category-index-editor__link:has-text('First')" }
   let(:second_link) { ".doc-category-index-editor__link:has-text('Second')" }
 
-  # A row is the drop target, but only its handle is draggable, so a drag has to
-  # be pressed there. Pressing the row instead starts nothing, and the drag then
-  # fails silently: the order simply does not change, which any assertion that
-  # the order stayed put would happily accept.
   let(:second_link_grip) { "#{second_link} .doc-category-index-editor__drag-handle" }
   let(:first_link_grip) { "#{first_link} .doc-category-index-editor__drag-handle" }
 
-  # The links list itself, not the whole body: a section with no rows is the one
-  # case where the list's own root is the drop target, and it marks that state.
   let(:spare_section_body) do
     "#{editor.section_selector("Spare")} .doc-category-index-editor__link-list"
   end
@@ -67,10 +45,6 @@ describe "Doc Category Index Editor | dragging" do
       expect(editor).to have_link_order(%w[Second First])
     end
 
-    # The mirror of the test above, through the other branch of the midpoint
-    # check. Asserting instead that a drop below leaves the order alone would
-    # pass just as well against a drag that never started, which is precisely how
-    # a broken drag hides.
     it "reorders a link dropped below another" do
       drag_and_drop(source: first_link_grip, target: second_link, target_position: below)
 
@@ -218,9 +192,6 @@ describe "Doc Category Index Editor | dragging" do
       editor.add_section(title: "Spare")
     end
 
-    # The one case a link has no row to aim at. It lands IN the section rather
-    # than beside one of its rows, which is why the body is a target of its own
-    # resolving `inside`, nested in a row target that only takes sections.
     it "takes a link dropped into a section with no rows" do
       expect(editor.links_in_section("Spare")).to be_empty
 

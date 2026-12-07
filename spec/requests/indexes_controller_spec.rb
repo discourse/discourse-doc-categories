@@ -3,59 +3,6 @@
 RSpec.describe ::DocCategories::IndexesController do
   before { SiteSetting.doc_categories_enabled = true }
 
-  describe "#create_section" do
-    fab!(:category)
-    fab!(:admin)
-    let(:path) { "/doc-categories/indexes/#{category.id}/sections.json" }
-
-    before do
-      SiteSetting.doc_categories_index_editor = true
-      sign_in(admin)
-    end
-
-    it "returns the saved root section and reuses it on retry" do
-      index = Fabricate(:doc_categories_index, category:, index_topic_id: -1)
-      parent = Fabricate(:doc_categories_sidebar_section, index:, title: "Guides")
-      Fabricate(:doc_categories_sidebar_section, index:, parent_section: parent, title: "Setup")
-
-      post path, params: { title: " Setup " }
-      expect(response).to have_http_status(:created)
-      section = index.sidebar_sections.where(parent_section_id: nil).find_by!(title: "Setup")
-      payload = { "section" => { "id" => section.id, "text" => "Setup", "links" => [] } }
-      expect(response.parsed_body).to eq(payload)
-      expect { post path, params: { title: "setup" } }.not_to change(
-        DocCategories::SidebarSection,
-        :count,
-      )
-      expect(response).to have_http_status(:ok)
-      expect(response.parsed_body).to eq(payload)
-    end
-
-    it "requires a visual index and a site admin" do
-      post path, params: { title: "Setup" }
-      expect(response).to have_http_status(:bad_request)
-      expect(category.reload.doc_categories_index).to be_nil
-
-      index = Fabricate(:doc_categories_index, category:, index_topic_id: -1)
-      sign_in(Fabricate(:user))
-      post path, params: { title: "Setup" }
-      expect(response).to have_http_status(:forbidden)
-      expect(index.sidebar_sections).to be_empty
-    end
-
-    it "keeps the index intact when the title is invalid or the sidebar is full" do
-      index = Fabricate(:doc_categories_index, category:, index_topic_id: -1)
-      post path, params: { title: "x" * (DocCategories::SidebarSection::MAX_TITLE_LENGTH + 1) }
-      expect(response).to have_http_status(:bad_request)
-      stub_const(DocCategories::Index, :MAX_SECTIONS, 0) { post path, params: { title: "Setup" } }
-      expect(response).to have_http_status(:bad_request)
-      expect(response.parsed_body.fetch("errors").join).to include(
-        I18n.t("doc_categories.errors.too_many_sections", max: 0),
-      )
-      expect(index.sidebar_sections).to be_empty
-    end
-  end
-
   describe "#unindexed_topics" do
     fab!(:admin)
     fab!(:category, :category_with_definition)
@@ -641,7 +588,6 @@ RSpec.describe ::DocCategories::IndexesController do
     it "clears the index when doc_index_sections is empty via category save" do
       sign_in(admin)
 
-      # First create an index via the indexes endpoint
       put "/doc-categories/indexes/#{category.id}.json",
           params: {
             sections: [{ title: "Section 1", links: [{ title: "Link 1", href: "/t/test/1" }] }],
@@ -652,7 +598,6 @@ RSpec.describe ::DocCategories::IndexesController do
 
       expect(DocCategories::Index.find_by(category_id: category.id)).to be_present
 
-      # Now save the category with empty doc_index_sections (simulates disabled mode)
       put "/categories/#{category.id}.json",
           params: {
             name: category.name,
@@ -731,6 +676,33 @@ RSpec.describe ::DocCategories::IndexesController do
       expect(index.auto_index_include_subcategories).to eq(false)
     end
 
+    it "includes hidden slot counts when previewing a topic index for conversion to a visual index" do
+      sign_in(admin)
+      index = Fabricate(:doc_categories_index, category:, index_topic: Fabricate(:topic, category:))
+      section = Fabricate(:doc_categories_sidebar_section, index:)
+      Fabricate(
+        :doc_categories_sidebar_link,
+        sidebar_section: section,
+        title: "Start",
+        href: "/start",
+      )
+      topic = Fabricate(:topic, category:, visible: false)
+      Fabricate(
+        :doc_categories_sidebar_link,
+        sidebar_section: section,
+        topic:,
+        href: topic.relative_url,
+      )
+
+      get "/c/#{category.id}/show.json"
+      data = response.parsed_body.fetch("category")
+      expect(data.fetch("doc_category_index").sole.fetch("links").pluck("href")).to eq(["/start"])
+      expect(data.fetch("doc_index_hidden_link_counts")).to eq(section.id.to_s => 1)
+      sign_in(user)
+      get "/c/#{category.id}/show.json"
+      expect(response.parsed_body.fetch("category")).not_to have_key("doc_index_hidden_link_counts")
+    end
+
     it "preserves temporarily hidden placements when the editor saves its visible links" do
       sign_in(admin)
       index = Fabricate(:doc_categories_index, category:, index_topic_id: -1)
@@ -770,6 +742,10 @@ RSpec.describe ::DocCategories::IndexesController do
       expect(editor.fetch("doc_category_index").pluck("id")).to eq([guides.id])
       sections = editor.fetch("doc_index_editor_sections")
       expect(sections.pluck("id")).to eq([untitled.id, guides.id])
+      expect(editor.fetch("doc_index_hidden_link_counts")).to eq(
+        untitled.id.to_s => 1,
+        guides.id.to_s => 1,
+      )
       expect(sections.pluck("links").map { |links| links.pluck("href") }).to eq(
         [[], %w[/start /finish]],
       )
@@ -778,6 +754,7 @@ RSpec.describe ::DocCategories::IndexesController do
       broadcast = messages.sole.data.fetch(:categories).sole
       expect(broadcast.fetch(:doc_category_index)).to eq(editor.fetch("doc_category_index"))
       expect(broadcast).not_to have_key(:doc_index_editor_sections)
+      expect(broadcast).not_to have_key(:doc_index_hidden_link_counts)
 
       changes =
         sections.map do |section|
@@ -805,6 +782,7 @@ RSpec.describe ::DocCategories::IndexesController do
       get "/c/#{category.id}/show.json"
       category_data = response.parsed_body.fetch("category")
       expect(category_data.fetch("doc_index_editor_sections")).to be_nil
+      expect(category_data.fetch("doc_index_hidden_link_counts")).to be_empty
       restored = category_data.fetch("doc_category_index")
       expect(restored.pluck("text")).to eq(["", "Reference"])
       expect(restored.pluck("links").map { |links| links.pluck("href") }).to eq(

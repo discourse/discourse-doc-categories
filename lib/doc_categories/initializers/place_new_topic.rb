@@ -21,7 +21,7 @@ module DocCategories
           end
           if !topic.visible? || topic.archetype != Archetype.default ||
                ActiveModel::Type::Boolean.new.cast(creator.opts[:shared_draft]) ||
-               !::Category.lock.find(topic.category_id).doc_categories_index&.mode_direct?
+               !::Category.lock.find(topic.category_id).doc_categories_visual_index_active?
             raise Discourse::InvalidParameters.new(
                     I18n.t("doc_categories.errors.index_editor_unavailable"),
                   )
@@ -32,32 +32,51 @@ module DocCategories
           topic.doc_sidebar_placement = [guardian, section_id, title]
         end
 
-        # Place the link in the topic creation transaction so a stale destination
-        # leaves the composer draft available for another choice.
+        # A stale placement must roll back creation of the topic as well.
         plugin.add_model_callback(:topic, :after_create) do
           next unless doc_sidebar_placement
           guardian, section_id, title = doc_sidebar_placement
           if title.present?
-            section, created =
-              SidebarSetup.new(category, guardian).find_or_create_section(title, topic_ids: [id])
-            next if created
-            section_id = section.id
+            section_id =
+              FindOrCreateSection.call(
+                guardian:,
+                params: {
+                  category_id:,
+                  title:,
+                },
+                options: {
+                  publish_changes: false,
+                },
+              ) do
+                on_success { |section:| section.id }
+                on_failed_contract { raise Discourse::InvalidParameters.new(:title) }
+                on_failed_step(:check_capacity) do |step|
+                  raise Discourse::InvalidParameters.new(step.error)
+                end
+                on_failure do
+                  raise Discourse::InvalidParameters.new(
+                          I18n.t("doc_categories.errors.index_editor_unavailable"),
+                        )
+                end
+              end
           end
-          result =
-            IndexPatcher.call(
-              guardian:,
-              params: {
-                operation: "add_topic_links",
-                section_id:,
-                category_id:,
-                topic_ids: [id],
-              },
-            )
-          if result.failure?
-            error = result["result.step.prepare_patch"]&.error
-            raise Discourse::InvalidParameters.new(
-                    error || I18n.t("doc_categories.errors.index_patch_failed"),
-                  )
+          IndexPatcher.call(
+            guardian:,
+            params: {
+              operation: "add_topic_links",
+              section_id:,
+              category_id:,
+              topic_ids: [id],
+            },
+          ) do
+            on_failed_step(:prepare_patch) do |step|
+              raise Discourse::InvalidParameters.new(step.error)
+            end
+            on_failure do
+              raise Discourse::InvalidParameters.new(
+                      I18n.t("doc_categories.errors.index_patch_failed"),
+                    )
+            end
           end
         end
       end
