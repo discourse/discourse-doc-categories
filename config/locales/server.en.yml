@@ -24,9 +24,6 @@ en:
     numbered_section: "%{title} (%{number})"
     errors:
       sidebar_changed: "The sidebar changed while you were editing. Reload the category to see the latest sidebar, then reapply your edits."
-      ai_unavailable: "Configure a default language model in Discourse AI to get sidebar suggestions."
-      ai_context_too_large: "The selected model cannot fit this many topics and sections in one request."
-      ai_failed: "The model could not produce suggestions. Try again or organize the sidebar manually."
       private_topic: "Topics in other private categories cannot be included in this index."
       only_one_auto_index_section: "Only one auto-index section is allowed per index."
       index_topic_managed: "This index is managed by a topic. Clear the index topic first to edit directly."

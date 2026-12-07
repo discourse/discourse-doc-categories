@@ -83,7 +83,7 @@ RSpec.describe "Review unindexed documentation topics" do
 
   it "explains when linked topics have zero views or no counts are available" do
     editor.visit_doc_index_tab(category)
-    click_button("Auto organize…")
+    click_button("Sidebar options")
     click_button("Order topics by view count")
     within(".d-modal") do
       expect(page).to have_content("The topics in this sidebar have no recorded views yet.")
@@ -92,7 +92,7 @@ RSpec.describe "Review unindexed documentation topics" do
     end
 
     click_button("Remove #{indexed_topic.title}")
-    click_button("Auto organize…")
+    click_button("Sidebar options")
     click_button("Order topics by view count")
     within(".d-modal") do
       expect(page).to have_content("This sidebar has no topic links with available view counts.")
@@ -109,7 +109,7 @@ RSpec.describe "Review unindexed documentation topics" do
     )
     missing_topic.update!(views: 500)
     editor.visit_doc_index_tab(category)
-    click_button("Auto organize…")
+    click_button("Sidebar options")
     click_button("Order topics by view count")
     within(".d-modal") do
       expect(page).to have_css("li:first-child", text: "Reference")
@@ -117,7 +117,7 @@ RSpec.describe "Review unindexed documentation topics" do
     end
     expect(editor).to have_no_pending_changes
 
-    click_button("Auto organize…")
+    click_button("Sidebar options")
     click_button("Order topics by view count")
     click_button("Apply to editor")
     expect(index.sidebar_sections.first.title).to eq("Start here")
@@ -125,146 +125,11 @@ RSpec.describe "Review unindexed documentation topics" do
     expect(editor).to have_no_pending_changes
     expect(index.sidebar_sections.reload.pluck(:title)).to eq(["Reference", "Start here"])
 
-    click_button("Auto organize…")
+    click_button("Sidebar options")
     click_button("Order topics by view count")
     within(".d-modal") do
       expect(page).to have_content("The sidebar is already ordered by topic views.")
       expect(page).to have_no_button("Apply to editor")
-    end
-  end
-
-  context "with AI enabled", if: defined?(DiscourseAi::Completions::Llm) do
-    fab!(:llm_model, :fake_model)
-
-    before do
-      SiteSetting.discourse_ai_enabled = true
-      SiteSetting.ai_default_llm_model = llm_model.id
-    end
-
-    def preview_topics_for_new_sections
-      editor.visit_doc_index_tab(category)
-      DiscourseAi::Completions::Llm.with_prepared_responses(
-        [
-          { sections: ["Security"] }.to_json,
-          { placements: [{ topic: missing_topic.id, section: 0 }] }.to_json,
-        ],
-      ) do
-        click_button("Auto organize…")
-        click_button("AI section suggestions")
-        within(".d-modal") { click_button("Add sections and suggest topics") }
-        expect(page).to have_css(".d-modal__title", text: "AI topic placement for new sections")
-        within(".d-modal") do
-          expect(page).to have_css("h3", exact_text: "Security")
-          expect(page).to have_css("li", exact_text: missing_topic.title)
-        end
-      end
-    end
-
-    it "continues directly from new sections to topic placements and saves both together" do
-      preview_topics_for_new_sections
-      within(".d-modal") { click_button("Apply to editor") }
-      expect(editor).to have_link_in_section(missing_topic.title, "Security")
-      expect(category.doc_categories_index.sidebar_sections.where(title: "Security")).not_to exist
-      editor.save_category
-      expect(editor).to have_no_pending_changes
-      section = category.doc_categories_index.sidebar_sections.find_by!(title: "Security")
-      expect(section.sidebar_links.sole.topic).to eq(missing_topic)
-    end
-
-    it "keeps the new sections in the draft when the admin cancels topic placement" do
-      preview_topics_for_new_sections
-      within(".d-modal") { click_button("Cancel") }
-      expect(editor).to have_section_order(["Start here", "Reference", "Security"])
-      expect(editor).to have_links_in_section("Security", count: 0)
-      expect(editor).to have_pending_changes
-      expect(category.doc_categories_index.sidebar_sections.where(title: "Security")).not_to exist
-    end
-
-    it "moves a bulk-imported topic into an existing section after review" do
-      editor.visit_doc_index_tab(category)
-      click_button("Add all topics")
-      click_button("Apply to editor")
-      editor.save_category
-      expect(editor).to have_no_pending_changes
-
-      click_button("Auto organize…")
-      click_button("AI topic placement")
-      expect(page).to have_select("Topics to organize", with_options: ["Topics in All topics"])
-      expect(page).to have_no_select(
-        "Topics to organize",
-        with_options: ["Topics missing from the sidebar"],
-      )
-      expect(page).to have_no_select("Topics to organize", with_options: ["Topics in Reference"])
-      DiscourseAi::Completions::Llm.with_prepared_responses(
-        [
-          { placements: [] }.to_json,
-          { placements: [{ topic: missing_topic.id, section: 0 }] }.to_json,
-        ],
-      ) do |_, _, prompts|
-        within(".d-modal") do
-          select "Topics in Start here", from: "Topics to organize"
-          expect(page).to have_content("No moves were suggested for “Topics in Start here”.")
-          expect(page).to have_no_select(
-            "Topics to organize",
-            with_options: ["Topics in Start here"],
-          )
-          select "Topics in All topics", from: "Topics to organize"
-          expect(page).to have_css("h3", text: "Start here")
-          expect(page).to have_css("li", text: missing_topic.title)
-          click_button("Apply to editor")
-        end
-        expect(prompts.size).to eq(2)
-      end
-      index = category.reload.doc_categories_index
-      expect(index.sidebar_sections.find_by!(title: "All topics").sidebar_links.sole.topic).to eq(
-        missing_topic,
-      )
-      editor.save_category
-      expect(editor).to have_no_pending_changes
-      expect(index.sidebar_sections.find_by!(title: "All topics").sidebar_links).to be_empty
-      expect(
-        index.sidebar_sections.find_by!(title: "Start here").sidebar_links.pluck(:topic_id),
-      ).to contain_exactly(indexed_topic.id, missing_topic.id)
-    end
-
-    it "suggests sections independently and lets the admin place topics into an unsaved section" do
-      editor.visit_doc_index_tab(category)
-      DiscourseAi::Completions::Llm.with_prepared_responses([{ sections: ["Security"] }.to_json]) do
-        click_button("Auto organize…")
-        click_button("AI section suggestions")
-        within(".d-modal") do
-          expect(page).to have_content("Security")
-          expect(page).to have_content(
-            "These empty sections will be added to the end of your sidebar.",
-          )
-          click_button("Add sections to editor")
-        end
-      end
-      expect(editor).to have_section_order(["Start here", "Reference", "Security"])
-      expect(editor).to have_links_in_section("Security", count: 0)
-      expect(editor).to have_link_in_section(indexed_topic.title, "Start here")
-      expect(category.doc_categories_index.indexed_topic_ids).to contain_exactly(indexed_topic.id)
-      DiscourseAi::Completions::Llm.with_prepared_responses(
-        [{ placements: [{ topic: missing_topic.id, section: 2 }] }.to_json],
-      ) do
-        click_button("Auto organize…")
-        click_button("AI topic placement")
-        within(".d-modal") do
-          expect(page).to have_content(missing_topic.title)
-          click_button("Apply to editor")
-        end
-      end
-      editor.save_category
-      expect(editor).to have_no_pending_changes
-      expect(
-        category
-          .reload
-          .doc_categories_index
-          .sidebar_sections
-          .find_by!(title: "Security")
-          .sidebar_links
-          .pluck(:topic_id),
-      ).to eq([missing_topic.id])
     end
   end
 

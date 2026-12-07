@@ -47,56 +47,11 @@ module ::DocCategories
       render json: { section: data }, status: created ? :created : :ok
     end
 
-    def suggestions
-      unless SidebarSuggestions.available?
-        return(
-          render json: {
-                   errors: [I18n.t("doc_categories.errors.ai_unavailable")],
-                 },
-                 status: :unprocessable_entity
-        )
-      end
-      RateLimiter.new(current_user, "doc-category-sidebar-suggestions", 60, 1.minute).performed!
-      suggestions =
-        SidebarSuggestions.new(user: current_user, sections: params.fetch(:sections, []))
-      mode = params.require(:mode)
-      topics =
-        if params.key?(:draft)
-          raise Discourse::InvalidAccess unless @category.doc_categories_index&.mode_direct?
-          raise Discourse::InvalidParameters.new(:mode) unless mode == "placements"
-          draft = params.require(:draft)
-          unless draft.is_a?(ActionController::Parameters)
-            raise Discourse::InvalidParameters.new(:draft)
-          end
-          [suggestions.draft_topic(**draft.permit(:title, :body).to_h.symbolize_keys)]
-        else
-          suggestions.category_topics(
-            @category,
-            topic_ids(UnindexedTopicsList::PAGE_SIZE),
-            from_sidebar: mode == "placements" && params[:source] == "sidebar",
-          )
-        end
-      render json: { suggestions: suggestions.suggest(mode:, topics:) }
-    rescue SidebarSuggestions::ContextTooLarge
-      render json: {
-               errors: [I18n.t("doc_categories.errors.ai_context_too_large")],
-               error_type: "context_too_large",
-             },
-             status: :unprocessable_entity
-    rescue SidebarSuggestions::InvalidResponse, SidebarSuggestions::ModelUnavailable => error
-      render json: {
-               errors: [I18n.t("doc_categories.errors.ai_failed")],
-               retryable: error.is_a?(SidebarSuggestions::InvalidResponse),
-             },
-             status: :unprocessable_entity
-    end
-
     def topic_views
-      ids = topic_ids(UnindexedTopicsList::MAX_EXCLUDED_TOPICS)
       views =
         TopicEligibility
           .visible_topics(@category.id, guardian)
-          .where(id: ids)
+          .where(id: topic_ids)
           .pluck(:id, :views)
           .to_h
       render json: { views: }
@@ -127,9 +82,9 @@ module ::DocCategories
 
     private
 
-    def topic_ids(max)
+    def topic_ids
       ids = params[:topic_ids]
-      unless ids.is_a?(Array) && ids.size <= max &&
+      unless ids.is_a?(Array) && ids.size <= UnindexedTopicsList::MAX_EXCLUDED_TOPICS &&
                ids.all? { |id| id.is_a?(Integer) && id.positive? && id.bit_length <= 63 }
         raise Discourse::InvalidParameters.new(:topic_ids)
       end

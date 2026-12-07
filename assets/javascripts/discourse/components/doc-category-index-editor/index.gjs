@@ -42,7 +42,6 @@ import {
   UnindexedTopicsCounter,
 } from "../../lib/doc-index-unindexed-topics.js";
 import validateDocIndexSections from "../../lib/doc-index-validation.js";
-import { sidebarSuggestionsAvailable } from "../../lib/sidebar-organization.js";
 import compactDraggedSections from "../../modifiers/compact-dragged-sections.js";
 import { LINK_DRAG_TYPE } from "./link.gjs";
 import MoveSelectionModal from "./move-selection-modal.gjs";
@@ -683,49 +682,30 @@ export default class DocCategoryIndexEditor extends Component {
   }
 
   @action
-  async organize(mode, closeMenu) {
+  organize(mode, closeMenu) {
     if (typeof closeMenu === "function") {
       closeMenu();
     }
-    const result = await this.modal.show(OrganizationModal, {
+    this.modal.show(OrganizationModal, {
       model: { editor: this, mode },
     });
-    if (result?.placementSections?.length && !this.isDestroying) {
-      this.modal.show(OrganizationModal, {
-        model: {
-          editor: this,
-          mode: "placements",
-          placementSections: result.placementSections,
-        },
-      });
-    }
   }
 
   applyOrganization(mode, groups) {
     this.#dismissAdditionToast();
-    const addedSections = [];
     for (const group of groups) {
       if (mode === "views") {
         group.items.splice(0, group.items.length, ...group.order);
-      } else if (group.links) {
-        this.#moveItems(group.links, group.section);
       } else {
-        const section =
-          group.section ||
-          trackedObject({ title: group.label, items: trackedArray([]) });
-        if (!group.section) {
-          this.sections.push(section);
-          addedSections.push(section);
-        }
-        section.items.push(
-          ...group.topics.map((topic) =>
-            trackedObject(topicLinkAttributes(topic))
-          )
+        const items = group.topics.map((topic) =>
+          trackedObject(topicLinkAttributes(topic))
+        );
+        this.sections.push(
+          trackedObject({ title: group.label, items: trackedArray(items) })
         );
       }
     }
     this._saveToTransientData();
-    return addedSections;
   }
 
   @action
@@ -1398,24 +1378,6 @@ export default class DocCategoryIndexEditor extends Component {
               </:trigger>
               <:content as |menuArgs|>
                 <DDropdownMenu as |dropdown|>
-                  {{#if (sidebarSuggestionsAvailable)}}
-                    <dropdown.item>
-                      <DButton
-                        class="btn-transparent"
-                        @action={{fn this.organize "sections" menuArgs.close}}
-                        @disabled={{this.sectionLimitReached}}
-                        @label="doc_categories.organize.sections"
-                      />
-                    </dropdown.item>
-                    <dropdown.item>
-                      <DButton
-                        class="btn-transparent"
-                        @action={{fn this.organize "placements" menuArgs.close}}
-                        @disabled={{not this.sections.length}}
-                        @label="doc_categories.organize.placements"
-                      />
-                    </dropdown.item>
-                  {{/if}}
                   <dropdown.item>
                     <DButton
                       class="btn-transparent"

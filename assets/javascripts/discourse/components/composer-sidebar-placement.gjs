@@ -14,7 +14,6 @@ import {
   placementChoice,
   sectionOptions,
 } from "../lib/composer-placement.js";
-import { sidebarSuggestionsAvailable } from "../lib/sidebar-organization.js";
 
 function indentStyle(section) {
   return trustHTML(`--section-depth: ${section.parents.length}`);
@@ -109,16 +108,6 @@ export default class ComposerSidebarPlacement extends Component {
   @cached
   get options() {
     const options = [...this.sections];
-    if (
-      this.model.creatingTopic &&
-      sidebarSuggestionsAvailable() &&
-      options.length
-    ) {
-      options.push({
-        id: "suggest",
-        label: i18n("doc_categories.placement.suggest"),
-      });
-    }
     if (this.choice?.id === "new") {
       options.push({ id: "new", label: this.choice.title });
     }

@@ -284,54 +284,6 @@ RSpec.describe "Documentation category type" do
     end
   end
 
-  if defined?(DiscourseAi::Completions::Llm)
-    it "keeps manual organization available when AI is enabled without a default model" do
-      SiteSetting.discourse_ai_enabled = true
-      SiteSetting.ai_default_llm_model = ""
-      category = Fabricate(:documentation_category)
-      index = Fabricate(:doc_categories_index, category:, index_topic_id: -1)
-      Fabricate(:doc_categories_sidebar_section, index:, title: "Guides")
-      editor.visit_doc_index_tab(category)
-      find(".doc-category-index-editor__options-trigger").click
-      expect(page).to have_button(I18n.t("js.doc_categories.organize.views"))
-      expect(page).to have_no_button(
-        I18n.t("js.doc_categories.organize.placements"),
-        disabled: :all,
-      )
-      expect(page).to have_no_button(I18n.t("js.doc_categories.organize.sections"), disabled: :all)
-
-      category_page.visit(category)
-      category_page.new_topic_button.click
-      section_chooser.expand
-      expect(section_chooser).to have_option_name("Guides")
-      expect(section_chooser).to have_no_option_name("Ask AI when I publish")
-    end
-
-    it "asks the author to confirm the suggested section at publish time" do
-      SiteSetting.discourse_ai_enabled = true
-      SiteSetting.ai_default_llm_model = Fabricate(:fake_model).id
-      index = Fabricate(:doc_categories_index, category:, index_topic_id: -1)
-      section = Fabricate(:doc_categories_sidebar_section, index:, title: "Installation")
-      category_page.visit(category)
-      category_page.new_topic_button.click
-      composer = PageObjects::Components::Composer.new
-      composer.fill_title("Install the documentation tools")
-      composer.fill_content("Follow these steps to install the documentation tools.")
-      section_chooser.expand
-      section_chooser.select_row_by_name("Ask AI when I publish")
-      DiscourseAi::Completions::Llm.with_prepared_responses(
-        [{ placements: [{ topic: 0, section: 0 }] }.to_json],
-      ) do
-        composer.create
-        expect(page).to have_content("AI suggests “Installation”")
-        expect(section.sidebar_links).to be_empty
-        click_button("Publish and add to section")
-        expect(page).to have_current_path(%r{/t/install-the-documentation-tools/})
-      end
-      expect(section.sidebar_links.reload.sole.topic.title).to eq("Install the documentation tools")
-    end
-  end
-
   it "asks moderators to have an admin enable the plugin" do
     SiteSetting.doc_categories_enabled = false
     SiteSetting.moderators_manage_categories = true

@@ -56,10 +56,6 @@ end
 require_relative "lib/doc_categories/engine"
 
 after_initialize do
-  register_preloaded_data("sidebar_suggestions_available") do |guardian|
-    guardian.is_admin? && DocCategories::SidebarSuggestions.available?
-  end
-
   # legacy docs
   add_to_serializer(
     :site,

@@ -257,15 +257,13 @@ describe "Doc Category Index Editor" do
       expect(editor).to have_pending_changes
     end
 
-    it "offers manual organization actions when AI is disabled" do
+    it "offers sidebar options and disables ordering for an empty index" do
       editor.visit_doc_index_tab(category).switch_to_mode("mode_direct")
       find(".doc-category-index-editor__options-trigger").click
 
       within(".index-options-menu-content") do
         expect(page).to have_button("Clear sidebar", count: 1)
         expect(page).to have_button("Order topics by view count", disabled: true)
-        expect(page).to have_no_button("AI section suggestions", disabled: :all)
-        expect(page).to have_no_button("AI topic placement", disabled: :all)
         expect(page).to have_no_css("input[type='checkbox']")
       end
     end
