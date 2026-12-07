@@ -3,9 +3,9 @@ import { module, test } from "qunit";
 import ModalContainer from "discourse/components/modal-container";
 import { setupRenderingTest } from "discourse/tests/helpers/component-test";
 import pretender, { response } from "discourse/tests/helpers/create-pretender";
-import OrganizationModal from "discourse/plugins/discourse-doc-categories/discourse/components/doc-category-index-editor/organization-modal";
+import AddAllTopicsModal from "discourse/plugins/discourse-doc-categories/discourse/components/doc-category-index-editor/add-all-topics-modal";
 
-module("Integration | Component | OrganizationModal", function (hooks) {
+module("Integration | Component | AddAllTopicsModal", function (hooks) {
   setupRenderingTest(hooks);
 
   test("explains when the editor is replaced while loading missing topics", async function (assert) {
@@ -18,7 +18,7 @@ module("Integration | Component | OrganizationModal", function (hooks) {
     await render(<template><ModalContainer /></template>);
     this.owner
       .lookup("service:modal")
-      .show(OrganizationModal, { model: { editor, mode: "add_all" } });
+      .show(AddAllTopicsModal, { model: { editor } });
     try {
       await waitFor(".d-modal__body .spinner");
       editor.isDestroying = true;

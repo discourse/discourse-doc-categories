@@ -240,14 +240,4 @@ RSpec.describe "Documentation sidebar organization" do
       expect(index.sidebar_sections.pluck(:id)).to eq([section.id])
     end
   end
-
-  it "only returns view counts for eligible topics" do
-    other = Fabricate(:topic, category: Fabricate(:private_category, group: Fabricate(:group)))
-    post "/doc-categories/indexes/#{category.id}/topic_views.json",
-         params: {
-           topic_ids: [topic.id, other.id],
-         },
-         as: :json
-    expect(response.parsed_body.fetch("views")).to eq(topic.id.to_s => topic.views)
-  end
 end

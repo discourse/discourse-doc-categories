@@ -2,18 +2,15 @@ import Component from "@glimmer/component";
 import { tracked } from "@glimmer/tracking";
 import { action } from "@ember/object";
 import { extractError } from "discourse/lib/ajax-error";
-import { eq, not } from "discourse/truth-helpers";
+import { not } from "discourse/truth-helpers";
 import DButton from "discourse/ui-kit/d-button";
 import DModal from "discourse/ui-kit/d-modal";
 import DModalCancel from "discourse/ui-kit/d-modal-cancel";
 import dLoadingSpinner from "discourse/ui-kit/helpers/d-loading-spinner";
 import { i18n } from "discourse-i18n";
-import {
-  bulkAddProposal,
-  popularityProposal,
-} from "../../lib/sidebar-organization.js";
+import { bulkAddProposal } from "../../lib/sidebar-organization.js";
 
-export default class OrganizationModal extends Component {
+export default class AddAllTopicsModal extends Component {
   @tracked error;
   @tracked proposal;
   #snapshot = this.args.model.editor.serializedSections;
@@ -23,43 +20,22 @@ export default class OrganizationModal extends Component {
     this.#load();
   }
 
-  get emptyMessage() {
-    if (this.args.model.mode === "add_all") {
-      return i18n("doc_categories.organize.no_missing_topics");
-    }
-    if (this.proposal.totalViews === undefined) {
-      return i18n("doc_categories.organize.views_unavailable");
-    }
-    return i18n(
-      this.proposal.totalViews === 0
-        ? "doc_categories.organize.views_zero"
-        : "doc_categories.organize.views_sorted"
-    );
-  }
-
-  get title() {
-    return i18n(`doc_categories.organize.${this.args.model.mode}`);
-  }
-
   @action
   apply() {
-    const { editor, mode } = this.args.model;
+    const { editor } = this.args.model;
     if (editor.isDestroying || this.#snapshot !== editor.serializedSections) {
       this.error = i18n("doc_categories.organize.stale");
       return;
     }
-    editor.applyOrganization(mode, this.proposal.groups);
+    editor.addTopicGroups(this.proposal.groups);
     this.args.closeModal();
   }
 
   async #load() {
-    const { editor, mode } = this.args.model;
+    const { editor } = this.args.model;
     const cancelled = () => this.isDestroying || editor.isDestroying;
     try {
-      const proposal =
-        mode === "views"
-          ? await popularityProposal(editor)
-          : await bulkAddProposal(editor, cancelled);
+      const proposal = await bulkAddProposal(editor, cancelled);
       if (!cancelled()) {
         this.proposal = proposal;
       }
@@ -80,29 +56,24 @@ export default class OrganizationModal extends Component {
       @closeModal={{@closeModal}}
       @flash={{this.error}}
       @flashType="error"
-      @title={{this.title}}
+      @title={{i18n "doc_categories.organize.add_all"}}
     >
       <:body>
         {{#if this.proposal.groups.length}}
-          {{#if (eq @model.mode "views")}}
-            <p>{{i18n "doc_categories.organize.views_help"}}</p>
-          {{/if}}
           <p>{{i18n "doc_categories.organize.review"}}</p>
           {{#each this.proposal.groups as |group|}}
             <h3>
               {{group.label}}
-              {{#if (eq @model.mode "add_all")}}
-                <small class="doc-category-organization__new-section">
-                  {{i18n "doc_categories.organize.new_section"}}
-                </small>
-              {{/if}}
+              <small class="doc-category-organization__new-section">
+                {{i18n "doc_categories.organize.new_section"}}
+              </small>
             </h3>
             <ol>
-              {{#each group.preview as |label|}}<li>{{label}}</li>{{/each}}
+              {{#each group.topics as |topic|}}<li>{{topic.title}}</li>{{/each}}
             </ol>
           {{/each}}
         {{else if this.proposal}}
-          <p>{{this.emptyMessage}}</p>
+          <p>{{i18n "doc_categories.organize.no_missing_topics"}}</p>
         {{else if (not this.error)}}
           {{dLoadingSpinner}}
         {{/if}}

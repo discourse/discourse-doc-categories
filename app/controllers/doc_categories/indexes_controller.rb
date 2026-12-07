@@ -31,16 +31,6 @@ module ::DocCategories
       end
     end
 
-    def topic_views
-      views =
-        TopicEligibility
-          .visible_topics(@category.id, guardian)
-          .where(id: topic_ids)
-          .pluck(:id, :views)
-          .to_h
-      render json: { views: }
-    end
-
     def update
       DocCategories::IndexSaver.call(service_params) do
         on_success do |index_structure:|
@@ -65,15 +55,6 @@ module ::DocCategories
     end
 
     private
-
-    def topic_ids
-      ids = params[:topic_ids]
-      unless ids.is_a?(Array) && ids.size <= UnindexedTopicsList::MAX_EXCLUDED_TOPICS &&
-               ids.all? { |id| id.is_a?(Integer) && id.positive? && id.bit_length <= 63 }
-        raise Discourse::InvalidParameters.new(:topic_ids)
-      end
-      ids
-    end
 
     def ensure_category_visible
       @category = ::Category.find_by(id: params[:category_id])

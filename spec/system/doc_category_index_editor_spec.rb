@@ -258,17 +258,6 @@ describe "Doc Category Index Editor" do
       expect(editor).to have_pending_changes
     end
 
-    it "offers sidebar options and disables ordering for an empty index" do
-      editor.visit_doc_index_tab(category).switch_to_mode("mode_direct")
-      click_button("Sidebar options")
-
-      within(".index-options-menu-content") do
-        expect(page).to have_button("Clear sidebar", count: 1)
-        expect(page).to have_button("Order topics by view count", disabled: true)
-        expect(page).to have_no_css("input[type='checkbox']")
-      end
-    end
-
     it "aligns subsection borders, title fields, remove buttons, and grips at every depth" do
       editor.visit_doc_index_tab(category).switch_to_mode("mode_direct")
       editor.add_section(title: "Guides")

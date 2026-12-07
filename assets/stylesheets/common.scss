@@ -325,12 +325,6 @@ body.doc-simple-mode {
     gap: var(--space-2);
   }
 
-  &__options-trigger {
-    display: inline-flex;
-    align-items: center;
-  }
-
-  &__options-trigger,
   &__section-actions .btn-icon-text {
     column-gap: var(--space-1);
 
@@ -873,8 +867,7 @@ body.doc-simple-mode {
     font-size: var(--font-down-1);
   }
 
-  &__batch-delete-btn,
-  &__clear-index-btn {
+  &__batch-delete-btn {
     color: var(--danger);
 
     .d-icon {
@@ -1087,7 +1080,6 @@ body.doc-simple-mode {
 }
 
 /* The menu portal sits below the modal overlay by default. */
-.fk-d-menu.index-options-menu-content,
 .fk-d-menu.section-add-menu-content {
   z-index: z("modal", "dialog");
 }

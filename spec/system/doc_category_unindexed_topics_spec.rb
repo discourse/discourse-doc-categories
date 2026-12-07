@@ -85,63 +85,6 @@ RSpec.describe "Review unindexed documentation topics" do
     expect(editor).to have_link_in_section(missing_topic.title, "All topics")
   end
 
-  it "explains when linked topics have zero views or no counts are available" do
-    editor.visit_doc_index_tab(category)
-    click_button("Sidebar options")
-    click_button("Order topics by view count")
-    within(".d-modal") do
-      expect(page).to have_content("The topics in this sidebar have no recorded views yet.")
-      expect(page).to have_no_button("Apply to editor")
-      click_button("Cancel")
-    end
-
-    click_button("Remove #{indexed_topic.title}")
-    click_button("Sidebar options")
-    click_button("Order topics by view count")
-    within(".d-modal") do
-      expect(page).to have_content("This sidebar has no topic links with available view counts.")
-      expect(page).to have_no_button("Apply to editor")
-    end
-  end
-
-  it "lets admins discard the view-based order or apply it to the draft" do
-    index = category.reload.doc_categories_index
-    index.sidebar_sections.last.sidebar_links.create!(
-      topic: missing_topic,
-      href: missing_topic.relative_url,
-      position: 1,
-    )
-    missing_topic.update!(views: 500)
-    editor.visit_doc_index_tab(category)
-    click_button("Sidebar options")
-    click_button("Order topics by view count")
-    within(".d-modal") do
-      expect(page).to have_css("li:first-child", text: "Reference")
-      click_button("Cancel")
-    end
-    expect(editor).to have_no_pending_changes
-    expect(editor).to have_section_order(["Start here", "Reference"])
-
-    click_button("Sidebar options")
-    click_button("Order topics by view count")
-    click_button("Apply to editor")
-    expect(editor).to have_section_order(["Reference", "Start here"])
-    editor.within_saved_index(category) do
-      expect(editor).to have_section_order(["Start here", "Reference"])
-    end
-    editor.save_category
-    expect(editor).to have_no_pending_changes
-    page.refresh
-    expect(editor).to have_section_order(["Reference", "Start here"])
-
-    click_button("Sidebar options")
-    click_button("Order topics by view count")
-    within(".d-modal") do
-      expect(page).to have_content("The sidebar is already ordered by topic views.")
-      expect(page).to have_no_button("Apply to editor")
-    end
-  end
-
   context "when a private subcategory contains documentation topics" do
     fab!(:group)
     fab!(:private_subcategory) do
