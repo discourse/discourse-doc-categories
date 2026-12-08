@@ -51,12 +51,7 @@ module DocCategories
                 category.save!
 
                 if category.doc_categories_index&.index_topic_id.nil?
-                  DocCategories::CategoryIndexManager.call!(
-                    params: {
-                      category_id: category.id,
-                      topic_id: DocCategories::Index::INDEX_TOPIC_ID_DIRECT,
-                    },
-                  )
+                  initialize_index(category, values[:doc_initial_index], guardian)
                   index_activated = true
                 end
               end
@@ -97,6 +92,13 @@ module DocCategories
           def configuration_schema
             {
               category_settings: {
+                doc_initial_index: {
+                  default: nil,
+                  type: :json,
+                  label: I18n.t("doc_categories.initial_sections"),
+                  show_on_create: false,
+                  show_on_edit: false,
+                },
                 doc_initial_sections: {
                   default: "",
                   type: :string,
@@ -130,6 +132,32 @@ module DocCategories
 
           def svg_icon
             "book"
+          end
+
+          private
+
+          def initialize_index(category, sections, guardian)
+            if sections.nil? || sections == []
+              CategoryIndexManager.call!(
+                params: {
+                  category_id: category.id,
+                  topic_id: Index::INDEX_TOPIC_ID_DIRECT,
+                },
+              )
+            else
+              unless guardian.is_admin? && guardian.can_see?(category)
+                raise Discourse::InvalidAccess
+              end
+              IndexSaver.call(params: { category_id: category.id, sections: sections.as_json }) do
+                on_failed_step(:parse_and_validate_sections) do |step|
+                  raise Discourse::InvalidParameters.new(step.error)
+                end
+                on_failed_step(:validate_topic_visibility) do |step|
+                  raise Discourse::InvalidParameters.new(step.error)
+                end
+                on_failure { raise Discourse::InvalidAccess }
+              end
+            end
           end
         end
       end

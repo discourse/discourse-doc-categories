@@ -49,6 +49,9 @@ const sidebarPanelClassBuilder = (BaseCustomSidebarPanel) =>
       const active =
         this.docCategorySidebar.editorPreview?.category ??
         this.docCategorySidebar.activeCategory;
+      if (active?.isNew) {
+        return null;
+      }
       let categoryFilter = "";
 
       if (active) {

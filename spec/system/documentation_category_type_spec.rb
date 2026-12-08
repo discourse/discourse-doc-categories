@@ -27,6 +27,7 @@ RSpec.describe "Documentation category type" do
     settings.documentation_card.click
     settings.fill_category_name("Product docs")
     editor.switch_to_doc_index_tab
+    expect(editor).to have_no_editor
     expect(page).to have_no_content(I18n.t("js.category.type_settings_schema.site_settings"))
     banner.click_save
 
@@ -46,12 +47,65 @@ RSpec.describe "Documentation category type" do
     expect(sidebar).to have_section("categories")
   end
 
+  it "builds sections and manual links before creating the category" do
+    category_page.visit_new_category
+    settings.documentation_card.click
+    settings.fill_category_name("Product guides")
+    editor.switch_to_doc_index_tab
+    expect(page).to have_current_path("/new-category/documentation")
+    expect(editor).to have_editor
+    expect(page).to have_no_css(".doc-category-index-tab__mode-selector")
+    expect(page).to have_no_button("Review topics")
+    header = find(".doc-category-index-tab__header")
+    bulk_select = header.find_button("Bulk select", disabled: true)
+    expect(bulk_select.evaluate_script("this.getBoundingClientRect().right")).to be_within(1).of(
+      header.evaluate_script("this.getBoundingClientRect().right"),
+    )
+    editor.add_section(title: "Installation")
+    editor.toggle_section_add_menu("Installation")
+    within(".section-add-menu-content") do
+      expect(page).to have_no_button("Topic", exact: true)
+      expect(page).to have_button("Link", exact: true)
+      click_button("Subsection")
+    end
+    find_field("Section title", with: "").fill_in(with: "Setup")
+    editor.add_manual_link(title: "About this site", url: "/about")
+    expect(sidebar).to have_section_link("About this site", href: "/about")
+    editor.edit_link("About this site")
+    expect(page).to have_field(with: "/about")
+    expect(page).to have_no_button("Use topic instead")
+    find_field("URL (e.g. https://example.com)").fill_in(with: "")
+
+    editor.switch_to_general_tab
+    banner.click_save
+    expect(page).to have_content("All items must have a URL.")
+    editor.switch_to_doc_index_tab
+    editor.edit_link("About this site")
+    url = find_field("URL (e.g. https://example.com)")
+    url.fill_in(with: "/about")
+    url.send_keys(:enter)
+    editor.add_section(title: "Reference")
+    editor.switch_to_general_tab
+    banner.click_save
+
+    expect(page).to have_current_path(%r{\A/c/product-guides/\d+\z})
+    page.refresh
+    expect(sidebar).to have_section_link("About this site", href: "/about")
+    category_page.click_edit_category
+    editor.switch_to_doc_index_tab
+    expect(editor).to have_section_order(%w[Installation Setup Reference])
+    expect(editor).to have_link_in_section("About this site", "Setup")
+    editor.toggle_section_add_menu("Setup")
+    expect(page).to have_button("Topic", exact: true)
+  end
+
   it "creates initial sections before the category has topics" do
     category_page.visit_new_category
     settings.documentation_card.click
     settings.fill_category_name("Product guides")
     editor.switch_to_doc_index_tab
-    settings.fill_initial_sections("Installation", "Reference")
+    editor.add_section(title: "Installation")
+    editor.add_section(title: "Reference")
     banner.click_save
 
     expect(page).to have_current_path(%r{\A/c/product-guides/\d+\z})

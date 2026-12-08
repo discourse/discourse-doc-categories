@@ -163,6 +163,24 @@ describe "Doc Category Sidebar" do
   end
 
   context "when browsing a documentation category" do
+    it "fades the edge of overflowing sidebar link labels" do
+      long_title =
+        "Getting started with the documentation index and organizing topics into sections"
+      links = documentation_index.sidebar_sections.first.sidebar_links
+      links.first.update!(title: long_title)
+      links.last.update!(title: "Overview")
+
+      visit(documentation_category.url)
+
+      within(".discourse-docs-sidebar-panel") do
+        label = ".sidebar-section-link-content-text"
+        expect(find(label, exact_text: long_title)).to match_style(
+          "mask-image" => /linear-gradient/,
+        )
+        expect(find(label, exact_text: "Overview")).to match_style("mask-image" => "none")
+      end
+    end
+
     it "displays the docs sidebar correctly" do
       visit("/c/#{documentation_category.slug}/#{documentation_category.id}")
 

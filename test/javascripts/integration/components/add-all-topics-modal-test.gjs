@@ -9,7 +9,12 @@ module("Integration | Component | AddAllTopicsModal", function (hooks) {
   setupRenderingTest(hooks);
 
   test("explains when the editor is replaced while loading missing topics", async function (assert) {
-    const editor = { args: { categoryId: 1 }, sections: [], allSections: [] };
+    const editor = {
+      args: { categoryId: 1 },
+      sections: [],
+      allSections: [],
+      unindexedDestinations: [],
+    };
     const listing = Promise.withResolvers();
     pretender.post("/doc-categories/indexes/1/unindexed_topics", async () => {
       await listing.promise;

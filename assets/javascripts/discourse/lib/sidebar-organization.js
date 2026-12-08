@@ -5,7 +5,10 @@ import {
   fetchUnindexedTopics,
 } from "./doc-index-unindexed-topics.js";
 
-function nextBulkSection(names) {
+export const NEW_SECTION = "new";
+
+export function nextSectionTitle(titles) {
+  const names = new Set(titles.map((title) => title?.trim().toLowerCase()));
   const base = i18n(
     "doc_categories.category_settings.sidebar_structure_editor.all_topics_section"
   );
@@ -17,18 +20,32 @@ function nextBulkSection(names) {
       { title: base, count: ++count }
     );
   }
-  names.add(label.toLowerCase());
-  return { label, topics: [] };
+  return label;
+}
+
+function newSectionGroups(sections, topics) {
+  const titles = sections.map((section) => section.title);
+  const groups = [];
+  for (let i = 0; i < topics.length; i += MAX_LINKS_PER_SECTION) {
+    const label = nextSectionTitle(titles);
+    titles.push(label);
+    groups.push({ label, topics: topics.slice(i, i + MAX_LINKS_PER_SECTION) });
+  }
+  return groups;
 }
 
 export async function bulkAddProposal(editor, cancelled) {
   const references = draftTopicReferences(editor.sections);
-  const seen = new Set();
-  const names = new Set(
-    editor.allSections.map((section) => section.title?.trim().toLowerCase())
-  );
-  const remainingSections = MAX_SECTIONS - editor.allSections.length;
-  const groups = [];
+  const sections = editor.allSections;
+  const destinations = editor.unindexedDestinations.map((option) => ({
+    ...option,
+    capacity:
+      option.value === NEW_SECTION
+        ? (MAX_SECTIONS - sections.length) * MAX_LINKS_PER_SECTION
+        : MAX_LINKS_PER_SECTION - option.linkCount,
+  }));
+  const maxCapacity = Math.max(0, ...destinations.map((d) => d.capacity));
+  const missing = new Map();
   let page = 0;
   let hasMore;
   do {
@@ -37,26 +54,30 @@ export async function bulkAddProposal(editor, cancelled) {
       page,
     });
     if (cancelled()) {
-      return { groups: [] };
+      return [];
     }
     for (const topic of batch.topics) {
-      if (seen.has(topic.id)) {
-        continue;
-      }
-      seen.add(topic.id);
-
-      let group = groups.at(-1);
-      if (!group || group.topics.length === MAX_LINKS_PER_SECTION) {
-        if (groups.length >= remainingSections) {
-          throw new Error(i18n("doc_categories.organize.capacity"));
-        }
-        group = nextBulkSection(names);
-        groups.push(group);
-      }
-      group.topics.push(topic);
+      missing.set(topic.id, topic);
+    }
+    if (missing.size > maxCapacity) {
+      throw new Error(i18n("doc_categories.organize.capacity"));
     }
     hasMore = batch.hasMore;
     page++;
   } while (hasMore);
-  return { groups };
+
+  if (!missing.size) {
+    return [];
+  }
+  const topics = [...missing.values()];
+  return destinations
+    .filter((option) => option.capacity >= topics.length)
+    .map(({ value, label, path }) => ({
+      value,
+      label: path ?? label,
+      groups:
+        value === NEW_SECTION
+          ? newSectionGroups(sections, topics)
+          : [{ label: path, topics }],
+    }));
 }

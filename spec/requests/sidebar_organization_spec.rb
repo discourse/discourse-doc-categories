@@ -35,6 +35,39 @@ RSpec.describe "Documentation sidebar organization" do
     expect(completed.map { |sections| sections.pluck("text") }).to eq([%w[Setup Reference]])
   end
 
+  it "rolls back category creation when the initial index is invalid" do
+    expect {
+      post "/categories.json",
+           params: {
+             name: "Product guides",
+             color: "0088CC",
+             category_type: "documentation",
+             category_type_settings: {
+               doc_initial_index: [{ title: "Setup", items: [{ type: "unknown" }] }],
+             },
+           },
+           as: :json
+    }.not_to change(Category, :count)
+    expect(response).to have_http_status(:bad_request)
+  end
+
+  it "requires an admin to set an initial index when creating a category" do
+    SiteSetting.moderators_manage_categories = true
+    sign_in(Fabricate(:moderator))
+    expect {
+      post "/categories.json",
+           params: {
+             name: "Product guides",
+             category_type: "documentation",
+             category_type_settings: {
+               doc_initial_index: [{ title: "Setup", links: [] }],
+             },
+           },
+           as: :json
+    }.not_to change(Category, :count)
+    expect(response).to have_http_status(:forbidden)
+  end
+
   it "adds eligible topics once when converting a category" do
     Fabricate(:topic, category:, visible: false)
     params = {

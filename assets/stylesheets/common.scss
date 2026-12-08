@@ -128,17 +128,6 @@
       justify-content: flex-start;
     }
   }
-
-  .sidebar-section-link-wrapper {
-    .sidebar-section-link-content-text {
-      display: -webkit-box;
-      -webkit-line-clamp: 1;
-      -webkit-box-orient: vertical;
-      overflow: hidden;
-      white-space: normal;
-      text-overflow: unset;
-    }
-  }
 }
 
 .topic-list.doc-simple-mode {
@@ -227,7 +216,6 @@ body.doc-simple-mode {
     display: flex;
     flex-wrap: wrap;
     align-items: center;
-    justify-content: space-between;
     gap: 0.5em;
     margin-bottom: var(--space-2);
   }
@@ -235,6 +223,7 @@ body.doc-simple-mode {
   &__toolbar {
     min-width: 0;
     max-width: 100%;
+    margin-inline-start: auto;
   }
 
   &__mode-trigger {
@@ -867,26 +856,6 @@ body.doc-simple-mode {
     font-size: var(--font-down-1);
   }
 
-  &__batch-delete-btn {
-    color: var(--danger);
-
-    .d-icon {
-      color: var(--danger);
-    }
-
-    .discourse-no-touch & {
-      &:hover,
-      &:focus {
-        background: var(--danger);
-        color: var(--secondary);
-
-        .d-icon {
-          color: var(--secondary);
-        }
-      }
-    }
-  }
-
   &__batch-actions {
     --d-button-flat-icon-color: var(--primary-high);
     display: flex;
@@ -941,6 +910,7 @@ body.doc-simple-mode {
   }
 
   &__batch-bar {
+    --d-button-default-bg-color: var(--tertiary-very-low);
     display: flex;
     flex-wrap: wrap;
     align-items: center;

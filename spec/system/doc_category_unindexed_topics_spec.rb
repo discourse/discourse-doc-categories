@@ -62,19 +62,19 @@ RSpec.describe "Review unindexed documentation topics" do
     expect(page).to have_field(with: missing_topic.title)
   end
 
-  it "previews adding all missing topics and waits for the category save" do
+  it "adds all missing topics to the chosen section when the category is saved" do
     editor.visit_doc_index_tab(category)
     click_button("Add all topics")
     within(".d-modal") do
-      expect(page).to have_css("h3", exact_text: "All topics (new section)")
-      expect(page).to have_content(missing_topic.title)
+      select("Reference", from: "Add to section")
+      expect(page).to have_no_css(".d-modal__body h3")
+      expect(page).to have_css("ul > li", exact_text: missing_topic.title)
       expect(page).to have_no_content(indexed_topic.title)
       click_button("Apply to editor")
     end
-    expect(editor).to have_link_in_section(missing_topic.title, "All topics")
+    expect(editor).to have_link_in_section(missing_topic.title, "Reference")
     editor.within_saved_index(category) do
       expect(editor).to have_link_order([indexed_topic.title, "External reference"])
-      expect(editor).to have_no_section_title("All topics")
     end
     editor.save_category
     expect(editor).to have_no_pending_changes
@@ -82,6 +82,20 @@ RSpec.describe "Review unindexed documentation topics" do
     expect(editor).to have_link_order(
       [indexed_topic.title, "External reference", missing_topic.title],
     )
+    expect(editor).to have_link_in_section(missing_topic.title, "Reference")
+    expect(editor).to have_no_section_title("All topics")
+  end
+
+  it "suggests All topics when the sidebar has no sections" do
+    category.doc_categories_index.sidebar_sections.destroy_all
+    editor.visit_doc_index_tab(category)
+    click_button("Add all topics")
+    within(".d-modal") do
+      expect(page).to have_css("h3", exact_text: "All topics (new section)")
+      expect(page).to have_no_select("Add to section")
+      click_button("Apply to editor")
+    end
+    expect(editor).to have_link_in_section(indexed_topic.title, "All topics")
     expect(editor).to have_link_in_section(missing_topic.title, "All topics")
   end
 

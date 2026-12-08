@@ -38,6 +38,9 @@ export default class DocIndexModeState {
   }
 
   get initialMode() {
+    if (this.#category.isNew) {
+      return MODE_DIRECT;
+    }
     const topicId =
       this.#getTransientData()?.doc_index_topic_id ??
       this.#category.doc_index_topic_id;

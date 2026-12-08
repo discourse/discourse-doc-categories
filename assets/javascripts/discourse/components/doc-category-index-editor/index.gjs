@@ -41,6 +41,10 @@ import {
   UnindexedTopicsCounter,
 } from "../../lib/doc-index-unindexed-topics.js";
 import validateDocIndexSections from "../../lib/doc-index-validation.js";
+import {
+  NEW_SECTION,
+  nextSectionTitle,
+} from "../../lib/sidebar-organization.js";
 import compactDraggedSections from "../../modifiers/compact-dragged-sections.js";
 import AddAllTopicsModal from "./add-all-topics-modal.gjs";
 import { LINK_DRAG_TYPE } from "./link.gjs";
@@ -48,7 +52,6 @@ import MoveSelectionModal from "./move-selection-modal.gjs";
 import { IndexEditorSection, SECTION_DRAG_TYPE } from "./section.gjs";
 import UnindexedTopicsModal from "./unindexed-topics-modal.gjs";
 
-const NEW_SECTION = "new";
 const ROOT_LIST = "doc-index-root";
 
 /** Unsaved sections need distinct IDs in the reorderable group. */
@@ -202,6 +205,28 @@ export default class DocCategoryIndexEditor extends Component {
 
   get allSections() {
     return this.entries.map(({ section }) => section);
+  }
+
+  get unindexedDestinations() {
+    const destinations = this.entries.map(({ section, ancestors }) => ({
+      value: this.#destinationValue(section),
+      label: this.#sectionLabel(section),
+      depth: ancestors.length,
+      path: this.sectionPath(section, ancestors),
+      linkCount: sectionLinkCount(section),
+    }));
+
+    if (!this.sectionLimitReached) {
+      destinations.push({
+        value: NEW_SECTION,
+        label: i18n(
+          "doc_categories.category_settings.sidebar_structure_editor.unindexed_topics.new_section",
+          { title: this.#newSectionTitle() }
+        ),
+        linkCount: 0,
+      });
+    }
+    return destinations;
   }
 
   get allSectionsExpanded() {
@@ -696,7 +721,7 @@ export default class DocCategoryIndexEditor extends Component {
     this.modal.show(UnindexedTopicsModal, {
       model: {
         categoryId: this.args.categoryId,
-        destinations: this.#unindexedDestinations(),
+        destinations: this.unindexedDestinations,
         initialDestination: preferred
           ? this.#destinationValue(preferred)
           : NEW_SECTION,
@@ -769,7 +794,7 @@ export default class DocCategoryIndexEditor extends Component {
       trackedObject(topicLinkAttributes(topic))
     );
     section.items.push(...links);
-    section.collapsed = false;
+    this.#expandDestination(section);
     this.#lastDestination = section;
     this._saveToTransientData();
     this.#additionToast = this.toasts.success({
@@ -1217,44 +1242,8 @@ export default class DocCategoryIndexEditor extends Component {
     });
   }
 
-  #unindexedDestinations() {
-    const destinations = this.entries.map(({ section, ancestors }) => ({
-      value: this.#destinationValue(section),
-      label: this.#sectionLabel(section),
-      depth: ancestors.length,
-      path: this.sectionPath(section, ancestors),
-      linkCount: sectionLinkCount(section),
-    }));
-
-    if (!this.sectionLimitReached) {
-      destinations.push({
-        value: NEW_SECTION,
-        label: i18n(
-          "doc_categories.category_settings.sidebar_structure_editor.unindexed_topics.new_section",
-          { title: this.#newSectionTitle() }
-        ),
-        linkCount: 0,
-      });
-    }
-    return destinations;
-  }
-
   #newSectionTitle() {
-    const base = i18n(
-      "doc_categories.category_settings.sidebar_structure_editor.all_topics_section"
-    );
-    const titles = new Set(
-      this.allSections.map((section) => section.title?.trim().toLowerCase())
-    );
-    let title = base;
-    let count = 1;
-    while (titles.has(title.toLowerCase())) {
-      title = i18n(
-        "doc_categories.category_settings.sidebar_structure_editor.unindexed_topics.numbered_section",
-        { title: base, count: ++count }
-      );
-    }
-    return title;
+    return nextSectionTitle(this.allSections.map((section) => section.title));
   }
 
   #destinationValue(section) {
@@ -1268,18 +1257,22 @@ export default class DocCategoryIndexEditor extends Component {
     }
   }
 
-  /** FormKit restores the full editor draft across tabs. Only doc_index_sections is sent on save. */
   @bind
   _saveToTransientData() {
     this.args.captureRevision?.();
     const sections = this.#serializeSections();
     this._hasLocalChanges = true;
     this.args.form?.set("_docIndexEditorState", sections);
-    this.args.form?.set(
-      "doc_index_sections",
-      JSON.stringify({ sections: this.#buildPayload() })
-    );
-    this.args.form?.set("doc_index_topic_id", -1);
+    const payload = this.#buildPayload();
+    if (this.args.category?.isNew) {
+      this.args.form.set("category_type_settings.doc_initial_index", payload);
+    } else {
+      this.args.form?.set(
+        "doc_index_sections",
+        JSON.stringify({ sections: payload })
+      );
+      this.args.form?.set("doc_index_topic_id", -1);
+    }
     this.#refreshUnindexedCount();
   }
 
@@ -1341,7 +1334,7 @@ export default class DocCategoryIndexEditor extends Component {
             </span>
             {{#if this.hasSelection}}
               <DButton
-                class="btn-flat btn-small doc-category-index-editor__batch-delete-btn"
+                class="btn-default btn-small"
                 @action={{this.bulkDelete}}
                 @icon="trash-can"
                 @title="doc_categories.category_settings.sidebar_structure_editor.batch_delete"
@@ -1351,7 +1344,7 @@ export default class DocCategoryIndexEditor extends Component {
 
           {{#if this.canDragSelection}}
             <DButton
-              class="btn-flat btn-small"
+              class="btn-default btn-small"
               @action={{this.moveSelection}}
               @label="doc_categories.move_selection.title"
             />

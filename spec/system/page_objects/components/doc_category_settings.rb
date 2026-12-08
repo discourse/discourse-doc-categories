@@ -15,10 +15,6 @@ module PageObjects
         form.field("name").fill_in(name)
       end
 
-      def fill_initial_sections(*titles)
-        form.field("category_type_settings.doc_initial_sections").fill_in(titles.join("\n"))
-      end
-
       def add_documentation_type
         selector = DMenu.new(".category-type-selector")
         selector.expand

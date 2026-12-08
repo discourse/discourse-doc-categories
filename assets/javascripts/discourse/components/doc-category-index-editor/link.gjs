@@ -376,7 +376,7 @@ export class IndexEditorLink extends Component {
                 @icon="link"
                 @label="doc_categories.category_settings.sidebar_structure_editor.switch_to_url"
               />
-            {{else}}
+            {{else if @categoryId}}
               <DButton
                 class="btn-default btn-small"
                 @action={{this.showTopicChooser}}

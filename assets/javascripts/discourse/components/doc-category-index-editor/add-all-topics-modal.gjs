@@ -1,23 +1,41 @@
 import Component from "@glimmer/component";
 import { tracked } from "@glimmer/tracking";
 import { action } from "@ember/object";
+import Form from "discourse/components/form";
 import { extractError } from "discourse/lib/ajax-error";
-import { not } from "discourse/truth-helpers";
+import { eq, not } from "discourse/truth-helpers";
 import DButton from "discourse/ui-kit/d-button";
 import DModal from "discourse/ui-kit/d-modal";
 import DModalCancel from "discourse/ui-kit/d-modal-cancel";
 import dLoadingSpinner from "discourse/ui-kit/helpers/d-loading-spinner";
 import { i18n } from "discourse-i18n";
-import { bulkAddProposal } from "../../lib/sidebar-organization.js";
+import {
+  bulkAddProposal,
+  NEW_SECTION,
+} from "../../lib/sidebar-organization.js";
 
 export default class AddAllTopicsModal extends Component {
   @tracked error;
-  @tracked proposal;
+  @tracked destinations;
+  @tracked destination;
+  formData = {};
   #snapshot = this.args.model.editor.serializedSections;
 
   constructor() {
     super(...arguments);
     this.#load();
+  }
+
+  get showDestinationPicker() {
+    return this.destinations.length > 1;
+  }
+
+  @action
+  changeDestination(value, { name, set }) {
+    set(name, value);
+    this.destination = this.destinations.find(
+      (option) => option.value === value
+    );
   }
 
   @action
@@ -27,7 +45,19 @@ export default class AddAllTopicsModal extends Component {
       this.error = i18n("doc_categories.organize.stale");
       return;
     }
-    editor.addTopicGroups(this.proposal.groups);
+    const { value, groups } = this.destination;
+    if (value === NEW_SECTION) {
+      editor.addTopicGroups(groups);
+    } else {
+      const { error } = editor.addUnindexedTopics({
+        destination: value,
+        topics: groups[0].topics,
+      });
+      if (error) {
+        this.error = error;
+        return;
+      }
+    }
     this.args.closeModal();
   }
 
@@ -35,9 +65,11 @@ export default class AddAllTopicsModal extends Component {
     const { editor } = this.args.model;
     const cancelled = () => this.isDestroying || editor.isDestroying;
     try {
-      const proposal = await bulkAddProposal(editor, cancelled);
+      const destinations = await bulkAddProposal(editor, cancelled);
       if (!cancelled()) {
-        this.proposal = proposal;
+        this.destinations = destinations;
+        this.destination = destinations[0];
+        this.formData = { section_id: this.destination?.value };
       }
     } catch (error) {
       if (!cancelled()) {
@@ -59,27 +91,53 @@ export default class AddAllTopicsModal extends Component {
       @title={{i18n "doc_categories.organize.add_all"}}
     >
       <:body>
-        {{#if this.proposal.groups.length}}
+        {{#if this.destination}}
           <p>{{i18n "doc_categories.organize.review"}}</p>
-          {{#each this.proposal.groups as |group|}}
-            <h3>
-              {{group.label}}
-              <small class="doc-category-organization__new-section">
-                {{i18n "doc_categories.organize.new_section"}}
-              </small>
-            </h3>
-            <ol>
+          {{#if this.showDestinationPicker}}
+            <Form @data={{this.formData}} as |form|>
+              <form.Field
+                @format="full"
+                @name="section_id"
+                @onSet={{this.changeDestination}}
+                @title={{i18n
+                  "doc_categories.category_settings.sidebar_structure_editor.unindexed_topics.section_field"
+                }}
+                @type="select"
+                as |field|
+              >
+                <field.Control @includeNone={{false}} as |select|>
+                  {{#each this.destinations as |option|}}
+                    <select.Option
+                      @value={{option.value}}
+                    >{{option.label}}</select.Option>
+                  {{/each}}
+                </field.Control>
+              </form.Field>
+            </Form>
+          {{/if}}
+          {{#each this.destination.groups as |group|}}
+            {{#unless this.showDestinationPicker}}
+              <h3>
+                {{group.label}}
+                {{#if (eq this.destination.value NEW_SECTION)}}
+                  <small class="doc-category-organization__new-section">
+                    {{i18n "doc_categories.organize.new_section"}}
+                  </small>
+                {{/if}}
+              </h3>
+            {{/unless}}
+            <ul>
               {{#each group.topics as |topic|}}<li>{{topic.title}}</li>{{/each}}
-            </ol>
+            </ul>
           {{/each}}
-        {{else if this.proposal}}
+        {{else if (eq this.destinations.length 0)}}
           <p>{{i18n "doc_categories.organize.no_missing_topics"}}</p>
         {{else if (not this.error)}}
           {{dLoadingSpinner}}
         {{/if}}
       </:body>
       <:footer>
-        {{#if this.proposal.groups.length}}
+        {{#if this.destination}}
           <DButton
             class="btn-primary"
             @action={{this.apply}}

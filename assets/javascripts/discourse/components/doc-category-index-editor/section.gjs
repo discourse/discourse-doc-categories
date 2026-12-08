@@ -543,15 +543,17 @@ export class IndexEditorSection extends Component {
               >
                 <:content as |menu|>
                   <DDropdownMenu as |dropdown|>
-                    <dropdown.item>
-                      <DButton
-                        class="btn-transparent doc-category-index-editor__add-topic"
-                        @action={{fn this.showTopicChooser menu.close}}
-                        @disabled={{this.linkLimitReached}}
-                        @icon="file"
-                        @label="doc_categories.category_settings.sidebar_structure_editor.add_menu.topic"
-                      />
-                    </dropdown.item>
+                    {{#if @categoryId}}
+                      <dropdown.item>
+                        <DButton
+                          class="btn-transparent doc-category-index-editor__add-topic"
+                          @action={{fn this.showTopicChooser menu.close}}
+                          @disabled={{this.linkLimitReached}}
+                          @icon="file"
+                          @label="doc_categories.category_settings.sidebar_structure_editor.add_menu.topic"
+                        />
+                      </dropdown.item>
+                    {{/if}}
                     <dropdown.item>
                       <DButton
                         class="btn-transparent doc-category-index-editor__add-link"

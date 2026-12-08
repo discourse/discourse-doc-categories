@@ -2,11 +2,13 @@
 
 For more information, please see: https://meta.discourse.org/t/discourse-doc-categories/322376
 
-With the visual index editor enabled, admins can enter initial section names when creating a Documentation category. When converting a category, they can add its eligible topics on save. In the sidebar editor, **Review topics** lets an admin choose a destination, and **Add all topics** previews the missing topics in new “All topics” sections. When only subcategories have missing topics, **Review subcategory topics** opens with **Include subcategories** checked.
+When the plugin and visual index editor are enabled, admins can build sections, subsections, and manual links on the **Documentation** tab before creating a category. If the plugin is disabled, saving the first Documentation category enables it. Admins can then reopen the category to build its sidebar.
+
+When converting a category, admins can add its eligible topics on save. In the sidebar editor, **Add all topics** previews the missing topics in an existing section of your choice or suggests a new “All topics” section. Use **Review topics** to pick individual topics. When only subcategories have missing topics, **Review subcategory topics** opens with **Include subcategories** checked.
 
 Removing the Documentation type restores the default sidebar on the category and its topics. Adding the type again restores the saved index.
 
-Use **Bulk select** and **Move selected…** to choose a destination and position for several links or sections with the keyboard. Saving the sidebar preserves placements for temporarily unlisted topics. Relisting a topic makes its link visible again.
+Use **Bulk select** and **Move…** to choose a destination and position for several links or sections with the keyboard. Saving the sidebar preserves placements for temporarily unlisted topics. Relisting a topic makes its link visible again.
 
 Applying the **Add all topics** preview updates the draft. Saving the category publishes it. If another edit or a newly published topic changes the sidebar first, the editor asks you to reload and reapply your changes.
 

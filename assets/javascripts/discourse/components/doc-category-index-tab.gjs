@@ -9,6 +9,7 @@ import TopicChooser from "discourse/select-kit/components/topic-chooser";
 import { i18n } from "discourse-i18n";
 import DocIndexModeState from "../lib/doc-index-mode-state.js";
 import { hasSidebarLinks } from "../lib/doc-index-tree.js";
+import validateDocIndexSections from "../lib/doc-index-validation.js";
 import DocCategoryIndexEditor from "./doc-category-index-editor/index.gjs";
 import DocIndexModeSelector from "./doc-index-mode-selector.gjs";
 
@@ -18,6 +19,31 @@ const INDEX_FIELDS = [
   "doc_index_revision",
   "_docIndexEditorState",
 ];
+
+const initialIndexValidators = new WeakSet();
+
+function reportIndexErrors(errors, addError) {
+  if (errors.length) {
+    addError?.("doc_index_sections", {
+      title: i18n(
+        "doc_categories.category_settings.sidebar_structure_editor.mode_direct"
+      ),
+      message: errors.join(" "),
+    });
+    return true;
+  }
+}
+
+function validateInitialIndex(data, { addError, removeError } = {}) {
+  const sections = data?._docIndexEditorState;
+  if (!sections || !data.category_type_settings?.doc_initial_index) {
+    return;
+  }
+  removeError("doc_index_sections");
+  if (data.category_type_ids.includes("documentation")) {
+    return reportIndexErrors(validateDocIndexSections(sections), addError);
+  }
+}
 
 export default class DocCategoryIndexTab extends Component {
   @service dialog;
@@ -41,6 +67,15 @@ export default class DocCategoryIndexTab extends Component {
 
   constructor() {
     super(...arguments);
+    if (this.args.category.isNew) {
+      // The category form can submit the draft after this tab unmounts.
+      const register = this.args.registerValidator;
+      if (!initialIndexValidators.has(register)) {
+        register(validateInitialIndex);
+        initialIndexValidators.add(register);
+      }
+      return;
+    }
     this.#savedFormValues = Object.fromEntries(
       INDEX_FIELDS.map((name) => [name, this.args.transientData?.[name]])
     );
@@ -56,17 +91,10 @@ export default class DocCategoryIndexTab extends Component {
         return;
       }
 
-      const errors = this.#editorInstance.value.validationErrors;
-      if (errors.length > 0 && addError) {
-        addError("doc_index_sections", {
-          title: i18n(
-            "doc_categories.category_settings.sidebar_structure_editor.mode_direct"
-          ),
-          message: errors.join(" "),
-        });
-      }
-
-      return errors.length > 0;
+      return reportIndexErrors(
+        this.#editorInstance.value.validationErrors,
+        addError
+      );
     });
     this.args.registerAfterReset(() => {
       if (!this.isDestroying) {
@@ -189,15 +217,17 @@ export default class DocCategoryIndexTab extends Component {
       {{didInsert this.registerSidebarPreview}}
     >
       <div class="doc-category-index-tab__header">
-        <div class="doc-category-index-tab__mode-selector">
-          <DocIndexModeSelector
-            @currentModeLabel={{this.modeState.currentModeLabel}}
-            @onSwitchToDirect={{this.modeState.switchToDirectMode}}
-            @onSwitchToNone={{this.modeState.switchToNoneMode}}
-            @onSwitchToTopic={{this.modeState.switchToTopicMode}}
-            @showEditorOption={{this.showEditorOption}}
-          />
-        </div>
+        {{#if @category.id}}
+          <div class="doc-category-index-tab__mode-selector">
+            <DocIndexModeSelector
+              @currentModeLabel={{this.modeState.currentModeLabel}}
+              @onSwitchToDirect={{this.modeState.switchToDirectMode}}
+              @onSwitchToNone={{this.modeState.switchToNoneMode}}
+              @onSwitchToTopic={{this.modeState.switchToTopicMode}}
+              @showEditorOption={{this.showEditorOption}}
+            />
+          </div>
+        {{/if}}
         <div
           class="doc-category-index-tab__toolbar"
           {{didInsert this.registerToolbarElement}}
