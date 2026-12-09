@@ -251,33 +251,12 @@ module PageObjects
         box = grip.bounding_box
         x = box["x"] + box["width"] / 2
         y = box["y"] + box["height"] / 2
-        page.driver.with_playwright_page do |browser|
-          session = browser.context.new_cdp_session(browser)
-          session.send_message(
-            "Input.dispatchTouchEvent",
-            params: {
-              type: "touchStart",
-              touchPoints: [{ x:, y: }],
-            },
-          )
-          session.send_message(
-            "Input.dispatchTouchEvent",
-            params: {
-              type: "touchMove",
-              touchPoints: [{ x: x - 30, y: }],
-            },
-          )
-          yield
-        ensure
-          session&.send_message(
-            "Input.dispatchTouchEvent",
-            params: {
-              type: "touchCancel",
-              touchPoints: [],
-            },
-          )
-          session&.detach
-        end
+        dispatch_touch("touchStart", [{ x:, y: }])
+        touching = true
+        dispatch_touch("touchMove", [{ x: x - 30, y: }])
+        yield
+      ensure
+        dispatch_touch("touchCancel", []) if touching
       end
 
       def move_link_to_section(title, section_title)
@@ -349,6 +328,10 @@ module PageObjects
       end
 
       private
+
+      def dispatch_touch(type, touch_points)
+        page.driver.command("Input.dispatchTouchEvent", { type:, touchPoints: touch_points })
+      end
 
       def changes_banner
         PageObjects::Components::AdminChangesBanner.new

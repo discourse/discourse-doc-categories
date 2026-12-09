@@ -162,7 +162,7 @@ describe "Doc Category Index Editor | dragging" do
         drag_and_hold(from: editor.batch_drag_handle, over: target_header, to: target_header) do
           expect(editor).to have_links_in_section("Guides", count: 0)
           expect(editor).to have_link_in_section("Overview", "Reference")
-          page.driver.with_playwright_page { |browser| browser.keyboard.press("Escape") }
+          page.driver.with_browser_page { |browser| browser.keyboard.press("Escape") }
         end
         expect(editor).to have_links_in_section("Guides", count: guide_count)
         expect(editor).to have_section_order(%w[Reference Guides])
