@@ -18,7 +18,12 @@ en:
         item: "Item"
         reason: "Reason"
   doc_categories:
+    initial_sections: "Initial sidebar sections"
+    include_topics: "Include existing topics"
+    all_topics: "All topics"
+    numbered_section: "%{title} (%{number})"
     errors:
+      sidebar_changed: "The sidebar changed while you were editing. Reload the category to see the latest sidebar, then reapply your edits."
       private_topic: "Topics in other private categories cannot be included in this index."
       only_one_auto_index_section: "Only one auto-index section is allowed per index."
       index_topic_managed: "This index is managed by a topic. Clear the index topic first to edit directly."

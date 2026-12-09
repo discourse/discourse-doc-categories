@@ -64,7 +64,6 @@ module ::DocCategories
     def ensure_index_editor_enabled
       return if SiteSetting.doc_categories_index_editor
 
-      # Allow edits to categories already in direct mode
       raise Discourse::InvalidAccess if !@category.doc_categories_index&.mode_direct?
     end
   end

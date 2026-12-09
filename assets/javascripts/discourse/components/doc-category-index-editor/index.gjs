@@ -9,13 +9,11 @@ import {
 } from "@ember/reactive/collections";
 import { schedule } from "@ember/runloop";
 import { service } from "@ember/service";
-import DMenu from "discourse/float-kit/components/d-menu";
 import { bind } from "discourse/lib/decorators";
-import { not, or } from "discourse/truth-helpers";
+import { not } from "discourse/truth-helpers";
 import DButton from "discourse/ui-kit/d-button";
 import DConditionalInElement from "discourse/ui-kit/d-conditional-in-element";
 import DDragHandle from "discourse/ui-kit/d-drag-handle";
-import DDropdownMenu from "discourse/ui-kit/d-dropdown-menu";
 import DEmptyState from "discourse/ui-kit/d-empty-state";
 import DReorderableList from "discourse/ui-kit/d-reorderable-list";
 import DReorderableListGroup from "discourse/ui-kit/d-reorderable-list-group";
@@ -33,7 +31,9 @@ import {
   isIndexSection,
   sectionEntries,
   sectionHeight,
+  sectionLinkCount,
   sectionLinks,
+  topicLinkAttributes,
 } from "../../lib/doc-index-tree.js";
 import {
   draftTopicIds,
@@ -41,23 +41,20 @@ import {
   UnindexedTopicsCounter,
 } from "../../lib/doc-index-unindexed-topics.js";
 import validateDocIndexSections from "../../lib/doc-index-validation.js";
+import {
+  NEW_SECTION,
+  nextSectionTitle,
+} from "../../lib/sidebar-organization.js";
+import compactDraggedSections from "../../modifiers/compact-dragged-sections.js";
+import AddAllTopicsModal from "./add-all-topics-modal.gjs";
 import { LINK_DRAG_TYPE } from "./link.gjs";
+import MoveSelectionModal from "./move-selection-modal.gjs";
 import { IndexEditorSection, SECTION_DRAG_TYPE } from "./section.gjs";
 import UnindexedTopicsModal from "./unindexed-topics-modal.gjs";
 
-/** The destination that creates a section rather than naming one. */
-const NEW_SECTION = "new";
 const ROOT_LIST = "doc-index-root";
 
-/**
- * A stable string identity per section, for the reorderable group to address
- * its members by.
- *
- * Sections carry a server `id` only once saved, so a new one has none and two
- * new ones would collide on `null`. Held outside the section rather than as a
- * field on it, so it never reaches the serializer or the transient-data
- * round-trip.
- */
+/** Unsaved sections need distinct IDs in the reorderable group. */
 const SECTION_UIDS = new WeakMap();
 let nextSectionUid = 0;
 
@@ -70,23 +67,37 @@ function sectionUid(section) {
   return uid;
 }
 
+function previewSection(section) {
+  return {
+    type: "section",
+    get text() {
+      return section.title;
+    },
+    get items() {
+      return section.items.flatMap((item) => {
+        if (isIndexSection(item)) {
+          return [previewSection(item)];
+        }
+        const text = item.title?.trim() || item.topicTitle;
+        const href = item.href?.trim();
+        return text && href && URL.canParse(href, window.location.href)
+          ? [{ type: "link", text, href }]
+          : [];
+      });
+    },
+  };
+}
+
 function editorGroup(group, editor) {
   return {
     ...group,
     registerMember(member) {
       return group.registerMember({
         ...member,
-        // All lists enter batch mode together. Read that state and the labels
-        // from the editor so a parent never consumes a child's render arguments.
+        // Read from the editor to avoid tracking child render arguments in the parent list.
         disabled: () => editor.batchMode,
         listLabel: () => editor.listLabel(member.listId),
       });
-    },
-    neighbour(listId, direction) {
-      const member = group.neighbour(listId, direction);
-      if (member?.listId !== ROOT_LIST) {
-        return member;
-      }
     },
   };
 }
@@ -96,14 +107,14 @@ const SectionRow = <template>
     @batchDragType={{@editor.batchDragType}}
     @batchMode={{@editor.batchMode}}
     @canAddChild={{@editor.canAddChild}}
-    @canMoveOut={{@editor.canMoveOut}}
+    @canNestSelectedSections={{@editor.canNestSelectedSections}}
     @categoryId={{@categoryId}}
     @clearAllInSection={{@editor.clearAllInSection}}
     @controls={{@controls}}
     @duplicateHrefs={{@editor.duplicateHrefs}}
     @duplicateTitles={{@editor.duplicateTitles}}
     @group={{@group}}
-    @invertSelectionInSection={{@editor.invertSelectionInSection}}
+    @isAutoIndexSection={{@editor.isAutoIndexSection @section}}
     @isBatchDragging={{@editor.isBatchDragging}}
     @isFirstSection={{@editor.isFirstSection}}
     @isItemSelected={{@editor.isItemSelected}}
@@ -112,14 +123,16 @@ const SectionRow = <template>
     @onBatchItemDrop={{@editor.batchReorderItems}}
     @onBatchSectionDrop={{@editor.batchReorderSections}}
     @onBatchSectionDropInside={{@editor.batchMoveSectionsInside}}
-    @onCancelNew={{@editor.cancelNewSection}}
+    @onCancelNew={{@editor.discardSection}}
     @onChange={{@editor._saveToTransientData}}
-    @onMoveOut={{@editor.moveSectionOut}}
     @onRemoveSection={{@editor.removeSection}}
-    @onReviewUnindexedTopics={{@editor.reviewUnindexedTopics}}
+    @onReviewUnindexedTopics={{if
+      @editor.canReviewUnindexedTopics
+      @editor.reviewUnindexedTopics
+    }}
     @searchFilters={{@editor.searchFilters}}
     @section={{@section}}
-    @sectionDepth={{@editor.sectionDepth}}
+    @sectionLabel={{@editor.sectionLabel}}
     @sectionLimitReached={{@editor.sectionLimitReached}}
     @sectionPath={{@editor.sectionPath}}
     @sectionUid={{sectionUid @section}}
@@ -138,7 +151,6 @@ const SectionRow = <template>
   </IndexEditorSection>
 </template>;
 
-/* Main index editor */
 export default class DocCategoryIndexEditor extends Component {
   @service a11y;
   @service dialog;
@@ -150,9 +162,6 @@ export default class DocCategoryIndexEditor extends Component {
   @tracked isBatchDragging = false;
   @tracked batchDragType = null;
 
-  /** The objects the last review added, which Undo takes back exactly. */
-  @tracked lastAddition = null;
-
   selectedItems = trackedSet();
   selectedSections = trackedSet();
 
@@ -163,7 +172,11 @@ export default class DocCategoryIndexEditor extends Component {
 
   constructor() {
     super(...arguments);
-    this.args.onRegisterEditor?.(this);
+    schedule("afterRender", () => {
+      if (!this.isDestroying) {
+        this.args.onRegisterEditor?.(this);
+      }
+    });
     this.args.registerAfterReset?.(() => {
       if (this.isDestroying) {
         return;
@@ -172,7 +185,7 @@ export default class DocCategoryIndexEditor extends Component {
       this.batchMode = false;
       this.selectedItems.clear();
       this.selectedSections.clear();
-      this.dismissLastAddition();
+      this.#dismissAdditionToast();
       this._hasLocalChanges = false;
       this.#refreshUnindexedCount({ force: true, immediate: true });
     });
@@ -181,7 +194,7 @@ export default class DocCategoryIndexEditor extends Component {
 
   willDestroy() {
     super.willDestroy();
-    this.dismissLastAddition();
+    this.#dismissAdditionToast();
     this.#unindexedCounter.teardown();
   }
 
@@ -192,6 +205,28 @@ export default class DocCategoryIndexEditor extends Component {
 
   get allSections() {
     return this.entries.map(({ section }) => section);
+  }
+
+  get unindexedDestinations() {
+    const destinations = this.entries.map(({ section, ancestors }) => ({
+      value: this.#destinationValue(section),
+      label: this.#sectionLabel(section),
+      depth: ancestors.length,
+      path: this.sectionPath(section, ancestors),
+      linkCount: sectionLinkCount(section),
+    }));
+
+    if (!this.sectionLimitReached) {
+      destinations.push({
+        value: NEW_SECTION,
+        label: i18n(
+          "doc_categories.category_settings.sidebar_structure_editor.unindexed_topics.new_section",
+          { title: this.#newSectionTitle() }
+        ),
+        linkCount: 0,
+      });
+    }
+    return destinations;
   }
 
   get allSectionsExpanded() {
@@ -221,6 +256,11 @@ export default class DocCategoryIndexEditor extends Component {
     );
   }
 
+  @cached
+  get previewSections() {
+    return this.sections.map(previewSection);
+  }
+
   get serializedSections() {
     const serialized = this.#serializeSections();
     return serialized.length > 0 ? JSON.stringify(serialized) : null;
@@ -236,9 +276,6 @@ export default class DocCategoryIndexEditor extends Component {
   get editingCount() {
     let count = 0;
     for (const section of this.allSections) {
-      if (section.isEditingTitle) {
-        count++;
-      }
       for (const link of sectionLinks(section)) {
         if (link.isEditing) {
           count++;
@@ -250,24 +287,13 @@ export default class DocCategoryIndexEditor extends Component {
 
   @cached
   get validationErrors() {
-    const errors = [];
-
-    if (this.editingCount > 0) {
-      errors.push(
-        i18n(
-          "doc_categories.category_settings.sidebar_structure_editor.validation_pending_changes"
-        )
-      );
-    }
-
     // The server can return a saved section whose links are all hidden or absent.
     const emptySectionIds = new Set(
       (this.args.indexData ?? [])
         .filter((section) => section.id && section.links?.length === 0)
         .map((section) => section.id)
     );
-    errors.push(...validateDocIndexSections(this.sections, emptySectionIds));
-    return errors;
+    return validateDocIndexSections(this.sections, emptySectionIds);
   }
 
   @cached
@@ -307,8 +333,25 @@ export default class DocCategoryIndexEditor extends Component {
     return dupes;
   }
 
+  get topLevelLabel() {
+    return i18n(
+      "doc_categories.category_settings.sidebar_structure_editor.top_level"
+    );
+  }
+
   get showUnindexedTopics() {
-    return !this.batchMode && this.#unindexedCounter.count > 0;
+    return (
+      !this.batchMode &&
+      (this.#unindexedCounter.count > 0 || this.onlySubcategoryTopics)
+    );
+  }
+
+  get onlySubcategoryTopics() {
+    return this.#unindexedCounter.subcategoryCount > 0;
+  }
+
+  get canReviewUnindexedTopics() {
+    return this.showUnindexedTopics && !this.#unindexedCounter.isLoading;
   }
 
   get unindexedTopicsMessage() {
@@ -317,9 +360,15 @@ export default class DocCategoryIndexEditor extends Component {
         "doc_categories.category_settings.sidebar_structure_editor.unindexed_topics.checking"
       );
     }
+    if (this.onlySubcategoryTopics) {
+      return i18n(
+        "doc_categories.category_settings.sidebar_structure_editor.unindexed_topics.subcategory_count",
+        { count: this.#unindexedCounter.subcategoryCount }
+      );
+    }
     return i18n(
       "doc_categories.category_settings.sidebar_structure_editor.unindexed_topics.count",
-      { count: this.#unindexedCounter.count }
+      { count: this.#unindexedCounter.count ?? 0 }
     );
   }
 
@@ -339,7 +388,6 @@ export default class DocCategoryIndexEditor extends Component {
       return false;
     }
 
-    // Disable when there's only one section with at most one link
     if (this.entries.length === 1) {
       return sectionLinks(this.sections[0]).length > 1;
     }
@@ -383,15 +431,11 @@ export default class DocCategoryIndexEditor extends Component {
     );
   }
 
-  /**
-   * A batch publishes the type of whatever is selected, so the rows that
-   * already accept that kind accept the batch too and no target has to learn
-   * what a batch is.
-   */
   get batchSourceType() {
     return this.selectedSections.size > 0 ? SECTION_DRAG_TYPE : LINK_DRAG_TYPE;
   }
 
+  @cached
   get selectedSubtrees() {
     return this.entries
       .filter(
@@ -402,39 +446,85 @@ export default class DocCategoryIndexEditor extends Component {
       .map(({ section }) => section);
   }
 
+  @cached
+  get selectedRows() {
+    if (this.selectedSections.size) {
+      return this.selectedSubtrees;
+    }
+    return this.allSections.flatMap((section) =>
+      sectionLinks(section).filter((link) => this.selectedItems.has(link))
+    );
+  }
+
   @bind
   isFirstSection(section) {
     return this.sections.indexOf(section) === 0;
   }
 
   @bind
-  cancelNewSection(section) {
+  discardSection(section) {
     this.#removeItem(this.#siblings(section), section);
     this._saveToTransientData();
   }
 
   @bind
   removeSection(section) {
-    const remove = () => {
-      this.#removeItem(this.#siblings(section), section);
-      this._saveToTransientData();
-    };
-
-    if (section.items.length === 0) {
-      remove();
-      return;
+    if (!section.items.length) {
+      return this.discardSection(section);
     }
 
-    let message =
-      "doc_categories.category_settings.sidebar_structure_editor.confirm_remove_section";
-    if (section.items.some(isIndexSection)) {
-      message =
-        "doc_categories.category_settings.sidebar_structure_editor.confirm_remove_section_tree";
-    }
-    return this.dialog.yesNoConfirm({
-      message: i18n(message),
-      didConfirm: remove,
+    return this.dialog.deleteConfirm({
+      message: i18n(
+        "doc_categories.category_settings.sidebar_structure_editor.confirm_remove_section"
+      ),
+      confirmButtonLabel:
+        "doc_categories.category_settings.sidebar_structure_editor.remove_section",
+      didConfirm: () => this.discardSection(section),
     });
+  }
+
+  @bind
+  destinationTree(listIds) {
+    const available = new Set(listIds);
+    const branches = (items) =>
+      items.filter(isIndexSection).flatMap((section) => {
+        const id = sectionUid(section);
+        const children = branches(section.items);
+        const selectable = available.has(id);
+        if (!selectable && !children.length) {
+          return [];
+        }
+        return [
+          {
+            label: this.sectionLabel(section),
+            listId: selectable ? id : undefined,
+            children,
+          },
+        ];
+      });
+    const tree = branches(this.sections);
+    if (available.has(ROOT_LIST)) {
+      tree.unshift({ label: this.topLevelLabel, listId: ROOT_LIST });
+    }
+    return tree;
+  }
+
+  @bind
+  canMoveTo(item, listId) {
+    if (listId === ROOT_LIST) {
+      return isIndexSection(item);
+    }
+    const destination = this.#sectionFor(listId);
+    return (
+      !!destination &&
+      !this.#placementError(
+        [item],
+        destination,
+        destination.items.includes(item)
+          ? destination.items
+          : [...destination.items, item]
+      )
+    );
   }
 
   @bind
@@ -462,54 +552,34 @@ export default class DocCategoryIndexEditor extends Component {
   }
 
   @bind
-  sectionDepth(section) {
-    return this.#ancestors(section).length + 1;
+  isAutoIndexSection(section) {
+    return (
+      section.id != null &&
+      section.id === this.args.category?.doc_index_auto_section_id
+    );
   }
 
   @bind
   canAddChild(section) {
     return (
-      !!section.title?.trim() && this.sectionDepth(section) < MAX_SECTION_DEPTH
+      !!section.title?.trim() &&
+      !this.isAutoIndexSection(section) &&
+      this.#sectionDepth(section) < MAX_SECTION_DEPTH
     );
   }
 
   @bind
-  canMoveOut(section) {
-    return this.sectionDepth(section) > 1;
+  canNestSelectedSections(section) {
+    return !this.#placementError(this.selectedSubtrees, section, section.items);
   }
 
   @bind
-  moveSectionOut(section) {
-    const ancestors = this.#ancestors(section);
-    const parent = ancestors.at(-1);
-    if (parent && this.#moveItems([section], ancestors.at(-2), parent, false)) {
-      schedule("afterRender", () => {
-        const row = document.querySelector(
-          `[data-doc-index-section="${sectionUid(section)}"]`
-        )?.parentElement;
-        row
-          ?.querySelector(":scope > .doc-category-index-editor__drag-handle")
-          ?.focus();
-      });
-      this.a11y.announce(
-        i18n(
-          "doc_categories.category_settings.sidebar_structure_editor.moved_section_out",
-          {
-            section: this.#sectionLabel(section),
-          }
-        )
-      );
-    }
-  }
-
-  @bind
-  sectionPath(section) {
-    return [...this.#ancestors(section), section]
+  sectionPath(section, ancestors = this.#ancestors(section)) {
+    return [...ancestors, section]
       .map((entry) => this.#sectionLabel(entry))
       .join(" / ");
   }
 
-  /** What to call a section, for its handle, menu entry and announcements. */
   @bind
   sectionLabel(section) {
     return this.#sectionLabel(section);
@@ -558,17 +628,6 @@ export default class DocCategoryIndexEditor extends Component {
   }
 
   @bind
-  invertSelectionInSection(section) {
-    for (const link of sectionLinks(section)) {
-      if (this.selectedItems.has(link)) {
-        this.selectedItems.delete(link);
-      } else {
-        this.selectedItems.add(link);
-      }
-    }
-  }
-
-  @bind
   batchReorderSections(targetSection, isAbove) {
     if (!this.selectedSections.has(targetSection)) {
       this.#moveItems(
@@ -589,13 +648,61 @@ export default class DocCategoryIndexEditor extends Component {
 
   @bind
   batchReorderItems(targetLink, targetSection, isAbove) {
-    const selected = this.allSections.flatMap((section) =>
-      sectionLinks(section).filter((link) => this.selectedItems.has(link))
-    );
     if (!this.selectedItems.has(targetLink)) {
-      this.#moveItems(selected, targetSection, targetLink, isAbove);
+      this.#moveItems(this.selectedRows, targetSection, targetLink, isAbove);
     }
     this.batchDragEnd();
+  }
+
+  @action
+  moveSelection() {
+    const rows = this.selectedRows;
+    const candidates = this.selectedSections.size
+      ? [null, ...this.allSections]
+      : this.allSections;
+    const destinations = candidates
+      .map((section) => this.#batchDestination(rows, section))
+      .filter(Boolean);
+    this.modal.show(MoveSelectionModal, {
+      model: {
+        destinations,
+        move: (destination, target) => {
+          if (
+            !this.isDestroying &&
+            this.batchMode &&
+            this.selectedRows === rows &&
+            this.#moveItems(rows, destination.section, target, true)
+          ) {
+            this.a11y.announce(
+              i18n("doc_categories.move_selection.moved", {
+                destination: destination.section
+                  ? this.sectionPath(destination.section)
+                  : this.topLevelLabel,
+              }),
+              "polite"
+            );
+          }
+        },
+      },
+    });
+  }
+
+  @action
+  previewAllTopics() {
+    this.modal.show(AddAllTopicsModal, { model: { editor: this } });
+  }
+
+  addTopicGroups(groups) {
+    this.#dismissAdditionToast();
+    for (const group of groups) {
+      const items = group.topics.map((topic) =>
+        trackedObject(topicLinkAttributes(topic))
+      );
+      this.sections.push(
+        trackedObject({ title: group.label, items: trackedArray(items) })
+      );
+    }
+    this._saveToTransientData();
   }
 
   @action
@@ -608,18 +715,18 @@ export default class DocCategoryIndexEditor extends Component {
     this.modal.show(UnindexedTopicsModal, {
       model: {
         categoryId: this.args.categoryId,
-        destinations: this.#unindexedDestinations(),
+        destinations: this.unindexedDestinations,
         initialDestination: preferred
           ? this.#destinationValue(preferred)
           : NEW_SECTION,
         canIncludeSubcategories: !!this.args.category?.has_children,
+        includeSubcategories: this.onlySubcategoryTopics,
         getReferences: () => draftTopicReferences(this.sections),
         addTopics: this.addUnindexedTopics,
       },
     });
   }
 
-  /** Skips topics the draft already holds; returns `{ added }` or `{ error }`. */
   @bind
   addUnindexedTopics({ topics, destination }) {
     let section = null;
@@ -648,7 +755,7 @@ export default class DocCategoryIndexEditor extends Component {
     const topicsToAdd = topics.filter((topic) => !indexed.has(topic.id));
     const room = Math.max(
       0,
-      MAX_LINKS_PER_SECTION - (section ? sectionLinks(section).length : 0)
+      MAX_LINKS_PER_SECTION - (section ? sectionLinkCount(section) : 0)
     );
     if (topicsToAdd.length > room) {
       return {
@@ -669,86 +776,33 @@ export default class DocCategoryIndexEditor extends Component {
       return { added: 0 };
     }
 
-    let createdSection = null;
     if (!section) {
-      section = createdSection = trackedObject({
+      section = trackedObject({
         title: this.#newSectionTitle(),
         items: trackedArray([]),
       });
       this.sections.push(section);
     }
 
-    const links = topicsToAdd.map((topic) => this.#topicToLink(topic));
+    const links = topicsToAdd.map((topic) =>
+      trackedObject(topicLinkAttributes(topic))
+    );
     section.items.push(...links);
-    section.collapsed = false;
+    this.#expandDestination(section);
     this.#lastDestination = section;
-    this.lastAddition = { links, section, createdSection };
     this._saveToTransientData();
     this.#additionToast = this.toasts.success({
       key: "doc-index-added-topics",
       duration: "long",
       data: {
-        message: this.#additionSummary(this.lastAddition),
-        actions: [
-          {
-            label: i18n(
-              "doc_categories.category_settings.sidebar_structure_editor.unindexed_topics.undo"
-            ),
-            icon: "arrow-rotate-left",
-            class: "btn-flat doc-category-index-editor__undo-add",
-            action: this.undoLastAddition,
-          },
-        ],
+        message: i18n(
+          "doc_categories.category_settings.sidebar_structure_editor.unindexed_topics.added",
+          { count: links.length, section: this.#sectionLabel(section) }
+        ),
       },
     });
 
     return { added: links.length };
-  }
-
-  /**
-   * Takes back exactly the added links, wherever they have moved since. A
-   * section the addition created goes too, unless something else joined it.
-   */
-  @action
-  undoLastAddition() {
-    const addition = this.lastAddition;
-    if (!addition) {
-      return;
-    }
-
-    const added = new Set(addition.links);
-    for (const section of this.allSections) {
-      const kept = section.items.filter((item) => !added.has(item));
-      if (kept.length !== section.items.length) {
-        section.items.splice(0, section.items.length, ...kept);
-      }
-    }
-    for (const link of addition.links) {
-      this.selectedItems.delete(link);
-    }
-
-    const created = addition.createdSection;
-    if (created && created.items.length === 0) {
-      this.#removeItem(this.#siblings(created), created);
-      this.selectedSections.delete(created);
-    }
-
-    this.dismissLastAddition();
-    this._saveToTransientData();
-    this.a11y.announce(
-      i18n(
-        "doc_categories.category_settings.sidebar_structure_editor.unindexed_topics.undone"
-      )
-    );
-  }
-
-  @action
-  dismissLastAddition() {
-    if (this.#additionToast) {
-      this.toasts.close(this.#additionToast);
-      this.#additionToast = null;
-    }
-    this.lastAddition = null;
   }
 
   @action
@@ -756,14 +810,12 @@ export default class DocCategoryIndexEditor extends Component {
     if (this.sectionLimitReached || (parent && !this.canAddChild(parent))) {
       return;
     }
-    // Non-first sections with empty titles auto-enter edit mode
     const items = parent?.items ?? this.sections;
-    const willAutoEdit = !!parent || this.sections.length > 0;
     items.push(
       trackedObject({
         title: "",
         items: trackedArray([]),
-        isEditingTitle: willAutoEdit,
+        focusTitle: true,
       })
     );
     this._saveToTransientData();
@@ -855,23 +907,6 @@ export default class DocCategoryIndexEditor extends Component {
   }
 
   @action
-  clearIndex(closeMenu) {
-    closeMenu?.();
-    if (this.sections.length === 0) {
-      return;
-    }
-    this.dialog.yesNoConfirm({
-      message: i18n(
-        "doc_categories.category_settings.sidebar_structure_editor.clear_sidebar_confirm"
-      ),
-      didConfirm: () => {
-        this.sections.splice(0, this.sections.length);
-        this._saveToTransientData();
-      },
-    });
-  }
-
-  @action
   canDragBatch() {
     return this.canDragSelection;
   }
@@ -889,6 +924,9 @@ export default class DocCategoryIndexEditor extends Component {
   }
 
   listLabel(listId) {
+    if (listId === ROOT_LIST) {
+      return this.topLevelLabel;
+    }
     const section = this.#sectionFor(listId);
     return section ? this.sectionPath(section) : undefined;
   }
@@ -901,6 +939,10 @@ export default class DocCategoryIndexEditor extends Component {
     return (
       this.entries.find((entry) => entry.section === section)?.ancestors ?? []
     );
+  }
+
+  #sectionDepth(section) {
+    return this.#ancestors(section).length + 1;
   }
 
   #siblings(section) {
@@ -922,23 +964,79 @@ export default class DocCategoryIndexEditor extends Component {
     }
   }
 
+  #batchDestination(rows, section) {
+    const siblings = section?.items ?? this.sections;
+    const selected =
+      section && !this.selectedSections.size
+        ? this.selectedItems
+        : this.selectedSections;
+    const remaining = siblings.filter((item) => !selected.has(item));
+    if (
+      section &&
+      this.#placementError(rows, section, [...remaining, ...rows])
+    ) {
+      return;
+    }
+    const first = siblings.indexOf(rows[0]);
+    const unchanged =
+      first !== -1 &&
+      rows.every((row, index) => siblings[first + index] === row)
+        ? first
+        : -1;
+    const targets = [...remaining, null].filter(
+      (_, index) =>
+        index !== unchanged &&
+        (section ||
+          !this.#placementError(rows, null, [
+            ...remaining.slice(0, index),
+            ...rows,
+            ...remaining.slice(index),
+          ]))
+    );
+    if (targets.length) {
+      const parent = section && this.#ancestors(section).at(-1);
+      return {
+        section,
+        label: section ? this.sectionLabel(section) : this.topLevelLabel,
+        parentLabel: parent && this.sectionPath(parent),
+        targets,
+      };
+    }
+  }
+
   #canPlaceItems(items, destination, proposedItems) {
+    const error = this.#placementError(items, destination, proposedItems);
+    if (!error) {
+      return true;
+    }
+    if (error === "link_limit") {
+      this.#showLinkLimit();
+    } else {
+      this.#showMoveError(error);
+    }
+    return false;
+  }
+
+  #placementError(items, destination, proposedItems) {
     const sections = items.filter(isIndexSection);
     if (!destination && sections.length !== items.length) {
-      this.#showMoveError("move_link_to_section");
-      return false;
+      return "move_link_to_section";
     }
 
     if (
       destination &&
-      proposedItems.filter((item) => !isIndexSection(item)).length >
-        MAX_LINKS_PER_SECTION
+      sectionLinkCount(destination, proposedItems) > MAX_LINKS_PER_SECTION
     ) {
-      this.#showLinkLimit();
-      return false;
+      return "link_limit";
     }
 
     if (destination && sections.length > 0) {
+      if (
+        this.isAutoIndexSection(destination) ||
+        sections.some(this.isAutoIndexSection)
+      ) {
+        return "automatic_section_placement";
+      }
       const ancestors = [...this.#ancestors(destination), destination];
       if (
         !destination.title?.trim() ||
@@ -946,8 +1044,7 @@ export default class DocCategoryIndexEditor extends Component {
           (section) => !section.title?.trim() || ancestors.includes(section)
         )
       ) {
-        this.#showMoveError("invalid_section_destination");
-        return false;
+        return "invalid_section_destination";
       }
       if (
         sections.some(
@@ -955,23 +1052,18 @@ export default class DocCategoryIndexEditor extends Component {
             ancestors.length + sectionHeight(section) > MAX_SECTION_DEPTH
         )
       ) {
-        this.#showMoveError("section_depth_limit");
-        return false;
+        return "section_depth_limit";
       }
     }
 
     if (
       !destination &&
       proposedItems.some(
-        (section, position) =>
-          position > 0 && !section.title?.trim() && !section.isEditingTitle
+        (section, position) => position > 0 && !section.title?.trim()
       )
     ) {
-      this.#showMoveError("untitled_section_must_be_first");
-      return false;
+      return "untitled_section_must_be_first";
     }
-
-    return true;
   }
 
   #showMoveError(message) {
@@ -1018,7 +1110,6 @@ export default class DocCategoryIndexEditor extends Component {
     return true;
   }
 
-  /** What to call a section a link has just landed in. */
   #sectionLabel(section) {
     return (
       section.title?.trim() ||
@@ -1029,7 +1120,6 @@ export default class DocCategoryIndexEditor extends Component {
   }
 
   #initSections() {
-    // Restore from FormKit transient data if available (tab switch recovery)
     const saved = this.args.transientData?._docIndexEditorState;
     return saved?.length
       ? this.#readSections(saved, true)
@@ -1041,19 +1131,17 @@ export default class DocCategoryIndexEditor extends Component {
   }
 
   #readSections(sections, draft = false) {
-    return sections.map((section, index) =>
-      this.#readSection(section, draft, index === 0)
-    );
+    return sections.map((section) => this.#readSection(section, draft));
   }
 
-  #readSection(section, draft, first = false) {
+  #readSection(section, draft) {
     const title = draft ? section.title : section.text;
     const items = section.items ?? section.links ?? [];
     return trackedObject({
       id: section.id ?? null,
       title,
-
-      isEditingTitle: !first && !title,
+      hiddenLinkCount:
+        this.args.category?.doc_index_hidden_link_counts?.[section.id] ?? 0,
       items: trackedArray(
         items.map((item) => {
           if (item.type === "section") {
@@ -1106,7 +1194,7 @@ export default class DocCategoryIndexEditor extends Component {
         title: section.title,
       };
       const serializeLink = (link) => ({
-        title: link.title,
+        title: link.autoTitle ? null : link.title,
         href: link.href,
         topic_id: link.topic_id,
       });
@@ -1124,21 +1212,11 @@ export default class DocCategoryIndexEditor extends Component {
     return this.sections.map(serialize);
   }
 
-  #topicToLink(topic) {
-    return trackedObject({
-      title: topic.title || topic.fancy_title,
-      href: `/t/${topic.slug}/${topic.id}`,
-      type: "topic",
-      topic_id: topic.id,
-      topicTitle: topic.title || topic.fancy_title,
-      autoTitle: true,
-    });
-  }
-
   #refreshUnindexedCount(options) {
     this.#unindexedCounter.update(
       {
         references: draftTopicReferences(this.sections),
+        checkSubcategories: !!this.args.category?.has_children,
       },
       options
     );
@@ -1158,100 +1236,49 @@ export default class DocCategoryIndexEditor extends Component {
     });
   }
 
-  #unindexedDestinations() {
-    const destinations = this.allSections.map((section) => ({
-      value: this.#destinationValue(section),
-      label: this.sectionPath(section),
-      linkCount: sectionLinks(section).length,
-    }));
-
-    if (!this.sectionLimitReached) {
-      destinations.push({
-        value: NEW_SECTION,
-        label: i18n(
-          "doc_categories.category_settings.sidebar_structure_editor.unindexed_topics.new_section",
-          { title: this.#newSectionTitle() }
-        ),
-        linkCount: 0,
-      });
-    }
-    return destinations;
-  }
-
   #newSectionTitle() {
-    const base = i18n(
-      "doc_categories.category_settings.sidebar_structure_editor.all_topics_section"
-    );
-    const titles = new Set(
-      this.allSections.map((section) => section.title?.trim().toLowerCase())
-    );
-    let title = base;
-    let count = 1;
-    while (titles.has(title.toLowerCase())) {
-      title = i18n(
-        "doc_categories.category_settings.sidebar_structure_editor.unindexed_topics.numbered_section",
-        { title: base, count: ++count }
-      );
-    }
-    return title;
+    return nextSectionTitle(this.allSections.map((section) => section.title));
   }
 
-  /** Unsaved sections have no id, so they borrow their reorder key. */
   #destinationValue(section) {
     return section.id ? String(section.id) : sectionUid(section);
   }
 
-  #additionSummary(addition) {
-    return i18n(
-      "doc_categories.category_settings.sidebar_structure_editor.unindexed_topics.added",
-      {
-        count: addition.links.length,
-        section: this.#sectionLabel(addition.section),
-      }
-    );
+  #dismissAdditionToast() {
+    if (this.#additionToast) {
+      this.toasts.close(this.#additionToast);
+      this.#additionToast = null;
+    }
   }
 
-  /**
-   * Persists the current editor state to FormKit so it survives tab switches
-   * and is available for "Save Category". Two form fields are maintained:
-   *
-   * - `_docIndexEditorState`: Rich camelCase array used to restore the full
-   *   editor UI on tab-switch recovery (includes UI-only fields like
-   *   `topicTitle`, `autoTitle`, and `type`).
-   * - `doc_index_sections`: Lean snake_case JSON string sent to the backend
-   *   via `registerCategorySaveProperty` when "Save Category" is clicked.
-   */
   @bind
   _saveToTransientData() {
+    this.args.captureRevision?.();
     const sections = this.#serializeSections();
     this._hasLocalChanges = true;
     this.args.form?.set("_docIndexEditorState", sections);
-    this.args.form?.set(
-      "doc_index_sections",
-      JSON.stringify({ sections: this.#buildPayload() })
-    );
-    this.args.form?.set("doc_index_topic_id", -1);
+    const payload = this.#buildPayload();
+    if (this.args.category?.isNew) {
+      this.args.form.set("category_type_settings.doc_initial_index", payload);
+    } else {
+      this.args.form?.set(
+        "doc_index_sections",
+        JSON.stringify({ sections: payload })
+      );
+      this.args.form?.set("doc_index_topic_id", -1);
+    }
     this.#refreshUnindexedCount();
   }
 
   <template>
-    {{! The page scrolls, not the editor: it has no scroll container of its own,
-        so a row dragged toward the viewport edge has to move the window or a
-        long index cannot be reordered end to end without dropping halfway. }}
     <div
       class={{dConcatClass
         "doc-category-index-editor"
         (if this.batchMode "--batch-mode")
       }}
-      {{! Untyped: the reorderable lists keep their drag tokens to themselves,
-          and this page has no drag it would be wrong to scroll for. }}
       {{dDragAndDropAutoScroll target="window"}}
+      {{compactDraggedSections}}
     >
-      <p class="doc-category-index-editor__private-topics-help">
-        {{i18n
-          "doc_categories.category_settings.sidebar_structure_editor.private_topics_help"
-        }}
-      </p>
       <DConditionalInElement @append={{true}} @element={{@toolbarElement}}>
         {{#unless this.batchMode}}
           <div class="doc-category-index-editor__toolbar-actions">
@@ -1269,68 +1296,54 @@ export default class DocCategoryIndexEditor extends Component {
               @icon="list-check"
               @label="doc_categories.category_settings.sidebar_structure_editor.batch_edit"
             />
-            <DMenu
-              @disabled={{@isPreview}}
-              @identifier="index-options-menu"
-              @placement="bottom-end"
-              @triggerClass="btn-default doc-category-index-editor__options-trigger"
-            >
-              <:trigger>
-                {{icon "wrench"}}
-              </:trigger>
-              <:content as |menuArgs|>
-                <DDropdownMenu as |dropdown|>
-                  <dropdown.item>
-                    <DButton
-                      class="btn-transparent doc-category-index-editor__clear-index-btn"
-                      @action={{fn this.clearIndex menuArgs.close}}
-                      @icon="trash-can"
-                      @label="doc_categories.category_settings.sidebar_structure_editor.clear_sidebar"
-                    />
-                  </dropdown.item>
-                </DDropdownMenu>
-              </:content>
-            </DMenu>
           </div>
         {{/unless}}
       </DConditionalInElement>
 
       {{#if this.batchMode}}
         <div class="doc-category-index-editor__batch-bar">
-          {{#if this.canDragSelection}}
-            <DDragHandle
-              class="doc-category-index-editor__batch-drag-handle"
-              @label={{i18n
-                "doc_categories.category_settings.sidebar_structure_editor.drag_selection"
-              }}
-              {{dDragAndDropSource
-                type=this.batchSourceType
-                canDrag=this.canDragBatch
-                onDragStart=this.batchDragStart
-                onDragEnd=this.batchDragEnd
-              }}
-            />
-          {{/if}}
-
-          <span class="doc-category-index-editor__batch-count">
-            {{#if this.hasSelection}}
-              {{this.selectionLabel}}
-            {{else}}
-              {{i18n
-                "doc_categories.category_settings.sidebar_structure_editor.batch_select_hint"
-              }}
+          <div class="doc-category-index-editor__batch-selection">
+            {{#if this.canDragSelection}}
+              <DDragHandle
+                class="doc-category-index-editor__batch-drag-handle"
+                @label={{i18n
+                  "doc_categories.category_settings.sidebar_structure_editor.drag_selection"
+                }}
+                {{dDragAndDropSource
+                  type=this.batchSourceType
+                  canDrag=this.canDragBatch
+                  onDragStart=this.batchDragStart
+                  onDragEnd=this.batchDragEnd
+                }}
+              />
             {{/if}}
-          </span>
-
-          <div class="doc-category-index-editor__batch-actions">
+            <span class="doc-category-index-editor__batch-count">
+              {{#if this.hasSelection}}
+                {{this.selectionLabel}}
+              {{else}}
+                {{i18n
+                  "doc_categories.category_settings.sidebar_structure_editor.batch_select_hint"
+                }}
+              {{/if}}
+            </span>
             {{#if this.hasSelection}}
               <DButton
-                class="btn-flat btn-small doc-category-index-editor__batch-delete-btn"
+                class="btn-default btn-small"
                 @action={{this.bulkDelete}}
                 @icon="trash-can"
                 @title="doc_categories.category_settings.sidebar_structure_editor.batch_delete"
               />
             {{/if}}
+          </div>
+
+          {{#if this.canDragSelection}}
+            <DButton
+              class="btn-default btn-small"
+              @action={{this.moveSelection}}
+              @label="doc_categories.move_selection.title"
+            />
+          {{/if}}
+          <div class="doc-category-index-editor__batch-actions">
             <DButton
               class="btn-flat btn-small"
               @action={{this.selectAll}}
@@ -1357,23 +1370,46 @@ export default class DocCategoryIndexEditor extends Component {
             />
           </div>
         </div>
-      {{/if}}
-
-      {{#if this.showUnindexedTopics}}
-        <div class="doc-category-index-editor__missing-topics">
+      {{else if @categoryId}}
+        <div
+          class="doc-category-index-editor__missing-topics"
+          inert={{not this.showUnindexedTopics}}
+        >
           {{icon "circle-info"}}
           <span class="doc-category-index-editor__missing-topics-text">
             {{this.unindexedTopicsMessage}}
           </span>
-          <DButton
-            class="btn-default btn-small doc-category-index-editor__review-topics"
-            @action={{this.reviewUnindexedTopics}}
-            @label="doc_categories.category_settings.sidebar_structure_editor.unindexed_topics.review"
-          />
+          <div class="doc-category-index-editor__missing-topics-actions">
+            <DButton
+              class="btn-link doc-category-index-editor__review-topics"
+              @action={{this.reviewUnindexedTopics}}
+              @label={{if
+                this.onlySubcategoryTopics
+                "doc_categories.category_settings.sidebar_structure_editor.unindexed_topics.review_subcategories"
+                "doc_categories.category_settings.sidebar_structure_editor.unindexed_topics.review"
+              }}
+            />
+            {{#unless this.onlySubcategoryTopics}}
+              <span
+                aria-hidden="true"
+                class="doc-category-index-editor__missing-topics-divider"
+              ></span>
+              <DButton
+                class="btn-link"
+                @action={{this.previewAllTopics}}
+                @label="doc_categories.setup.add_all"
+              />
+            {{/unless}}
+          </div>
         </div>
       {{/if}}
 
-      <DReorderableListGroup @onMove={{this.applyItemMove}} as |group|>
+      <DReorderableListGroup
+        @canMoveTo={{this.canMoveTo}}
+        @destinationTree={{this.destinationTree}}
+        @onMove={{this.applyItemMove}}
+        as |group|
+      >
         {{#let (editorGroup group this) as |reorderGroup|}}
           <DReorderableList
             class="doc-category-index-editor__sections"
@@ -1384,20 +1420,15 @@ export default class DocCategoryIndexEditor extends Component {
             @itemTag="div"
             @label={{this.sectionLabel}}
             @listId={{ROOT_LIST}}
+            @listLabel={{this.topLevelLabel}}
             @onRemove={{this.removeSection}}
             @rowClass="doc-category-index-editor__section-row"
             @tag="div"
           >
             <:empty>
               <DEmptyState
-                @body={{if
-                  @isPreview
-                  (i18n
-                    "doc_categories.category_settings.sidebar_structure_editor.create_category_first"
-                  )
-                  (i18n
-                    "doc_categories.category_settings.sidebar_structure_editor.empty"
-                  )
+                @body={{i18n
+                  "doc_categories.category_settings.sidebar_structure_editor.empty"
                 }}
               />
             </:empty>
@@ -1424,7 +1455,7 @@ export default class DocCategoryIndexEditor extends Component {
             <DButton
               class="btn-default btn-small"
               @action={{fn this.addSection null}}
-              @disabled={{or @isPreview this.sectionLimitReached}}
+              @disabled={{this.sectionLimitReached}}
               @icon="plus"
               @label="doc_categories.category_settings.sidebar_structure_editor.add_section"
             />
