@@ -56,15 +56,13 @@ module DocCategories
                 end
               end
 
-              titles = values[:doc_initial_sections]
               add_topics = ActiveModel::Type::Boolean.new.cast(values[:doc_include_topics])
-              if titles.present? || add_topics
+              if add_topics
                 # Activating the index already schedules its post-commit broadcast.
                 SidebarSetup.call(
                   guardian:,
                   params: {
                     category_id: category.id,
-                    doc_initial_sections: titles,
                     doc_include_topics: add_topics,
                   },
                   options: {
@@ -95,13 +93,6 @@ module DocCategories
                 doc_initial_index: {
                   default: nil,
                   type: :json,
-                  label: I18n.t("doc_categories.initial_sections"),
-                  show_on_create: false,
-                  show_on_edit: false,
-                },
-                doc_initial_sections: {
-                  default: "",
-                  type: :string,
                   label: I18n.t("doc_categories.initial_sections"),
                   show_on_create: false,
                   show_on_edit: false,

@@ -62,9 +62,6 @@ module DocCategories
           title: params.new_section,
         },
         guardian:,
-        options: {
-          publish_changes: false,
-        },
       ) do
         on_success { |section:| context[:destination] = section }
         on_failed_contract { |contract| fail!(contract.errors.attribute_names.first) }

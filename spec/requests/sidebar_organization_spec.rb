@@ -20,9 +20,13 @@ RSpec.describe "Documentation sidebar organization" do
                color: "0088CC",
                category_type: "documentation",
                category_type_settings: {
-                 doc_initial_sections: "Setup\nReference",
+                 doc_initial_index: [
+                   { title: "Setup", items: [] },
+                   { title: "Reference", items: [] },
+                 ],
                },
-             }
+             },
+             as: :json
       end
     expect(response).to be_successful
     expect(

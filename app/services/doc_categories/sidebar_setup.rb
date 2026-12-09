@@ -8,25 +8,9 @@ module DocCategories
 
     params do
       attribute :category_id, :integer
-      attribute :doc_initial_sections
       attribute :doc_include_topics, :boolean, default: false
 
       validates :category_id, presence: true
-      validate :valid_section_titles
-
-      def section_titles
-        doc_initial_sections.to_s.lines.map(&:strip).reject(&:empty?).uniq
-      end
-
-      private
-
-      def valid_section_titles
-        return if doc_initial_sections.nil?
-        unless doc_initial_sections.is_a?(String) &&
-                 section_titles.all? { |title| title.length <= SidebarSection::MAX_TITLE_LENGTH }
-          errors.add(:doc_initial_sections, :invalid)
-        end
-      end
     end
 
     transaction do
@@ -52,8 +36,8 @@ module DocCategories
     def plan_sections(category:, guardian:, params:)
       index = category.doc_categories_index
       existing = index.sidebar_sections.pluck(:title)
-      sections = (params.section_titles - existing).index_with { [] }
-      slots = Index::MAX_SECTIONS - existing.size - sections.size
+      sections = {}
+      slots = Index::MAX_SECTIONS - existing.size
       topics =
         if slots >= 0 && params.doc_include_topics
           TopicCandidatesQuery
@@ -71,7 +55,7 @@ module DocCategories
       titles = all_topics_titles
       topics.each_slice(Index::MAX_LINKS_PER_SECTION) do |batch|
         title = titles.next
-        title = titles.next while existing.include?(title) || sections.key?(title)
+        title = titles.next while existing.include?(title)
         sections[title] = batch
       end
       context[:sections] = sections

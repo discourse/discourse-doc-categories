@@ -21,7 +21,6 @@ RSpec.describe DocCategories::FindOrCreateSection do
 
     let(:params) { { category_id: category.id, title: " Setup " } }
     let(:dependencies) { { guardian: acting_user.guardian } }
-    let(:messages) { MessageBus.track_publish("/categories") { result } }
 
     before { SiteSetting.doc_categories_enabled = true }
 
@@ -56,8 +55,7 @@ RSpec.describe DocCategories::FindOrCreateSection do
         Fabricate(:doc_categories_sidebar_section, index:, parent_section: parent, title: "Setup")
       end
 
-      it "creates and publishes a root section with the normalized title" do
-        expect(messages.size).to eq(1)
+      it "creates a root section with the normalized title" do
         expect(result).to run_successfully
         expect(index.sidebar_sections).to contain_exactly(parent, child, result.section)
         expect(result.section).to have_attributes(title: "Setup", parent_section_id: nil)
@@ -67,8 +65,7 @@ RSpec.describe DocCategories::FindOrCreateSection do
     context "when the root section already exists with different capitalization" do
       fab!(:section) { Fabricate(:doc_categories_sidebar_section, index:, title: "SETUP") }
 
-      it "returns the existing section without publishing a change" do
-        expect(messages).to be_empty
+      it "returns the existing section" do
         expect(result).to run_successfully
         expect(result.section).to eq(section)
       end

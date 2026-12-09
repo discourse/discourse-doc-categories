@@ -38,16 +38,7 @@ module DocCategories
           guardian, section_id, title = doc_sidebar_placement
           if title.present?
             section_id =
-              FindOrCreateSection.call(
-                guardian:,
-                params: {
-                  category_id:,
-                  title:,
-                },
-                options: {
-                  publish_changes: false,
-                },
-              ) do
+              FindOrCreateSection.call(guardian:, params: { category_id:, title: }) do
                 on_success { |section:| section.id }
                 on_failed_contract { raise Discourse::InvalidParameters.new(:title) }
                 on_failed_step(:check_capacity) do |step|

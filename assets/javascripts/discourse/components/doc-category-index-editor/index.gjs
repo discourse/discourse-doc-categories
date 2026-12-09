@@ -354,12 +354,6 @@ export default class DocCategoryIndexEditor extends Component {
     return this.showUnindexedTopics && !this.#unindexedCounter.isLoading;
   }
 
-  get unindexedTopicCount() {
-    return this.#unindexedCounter.isLoading
-      ? null
-      : this.#unindexedCounter.count;
-  }
-
   get unindexedTopicsMessage() {
     if (this.#unindexedCounter.isLoading) {
       return i18n(

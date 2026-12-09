@@ -3,13 +3,6 @@
 RSpec.describe DocCategories::SidebarSetup do
   describe described_class::Contract, type: :model do
     it { is_expected.to validate_presence_of(:category_id) }
-
-    it do
-      is_expected.not_to allow_values(
-        ["Guides"],
-        "a" * (DocCategories::SidebarSection::MAX_TITLE_LENGTH + 1),
-      ).for(:doc_initial_sections)
-    end
   end
 
   describe ".call" do
@@ -22,23 +15,11 @@ RSpec.describe DocCategories::SidebarSetup do
       Fabricate(:topic_with_op, category:, title: "Adding the first reference manual")
     end
 
-    let(:params) do
-      {
-        category_id: category.id,
-        doc_initial_sections: " Setup \nReference\nSetup",
-        doc_include_topics: true,
-      }
-    end
+    let(:params) { { category_id: category.id, doc_include_topics: true } }
     let(:dependencies) { { guardian: acting_user.guardian } }
     let(:messages) { MessageBus.track_publish("/categories") { result } }
 
     before { SiteSetting.doc_categories_enabled = true }
-
-    context "when the initial sections are invalid" do
-      let(:params) { super().merge(doc_initial_sections: ["Guides"]) }
-
-      it { is_expected.to fail_a_contract }
-    end
 
     context "when the category no longer exists" do
       let(:params) { super().merge(category_id: -1) }
@@ -60,22 +41,22 @@ RSpec.describe DocCategories::SidebarSetup do
     end
 
     context "when the topics exceed the remaining sidebar capacity" do
-      it "leaves the named sections and topics unsaved" do
-        stub_const(DocCategories::Index, :MAX_SECTIONS, 2) do
+      it "leaves the topics unsaved" do
+        stub_const(DocCategories::Index, :MAX_SECTIONS, 0) do
           expect(result).to fail_a_step(:plan_sections)
           expect(index.sidebar_sections).to be_empty
         end
       end
     end
 
-    context "when topic batches share a title with existing and requested sections" do
+    context "when topic batches share a title with existing sections" do
       fab!(:second_topic) do
         Fabricate(:topic_with_op, category:, title: "Building a second reference manual")
       end
       let(:base_title) { I18n.t("doc_categories.all_topics") }
-      let(:params) { super().merge(doc_initial_sections: base_title) }
 
       before do
+        Fabricate(:doc_categories_sidebar_section, index:, title: base_title)
         Fabricate(
           :doc_categories_sidebar_section,
           index:,
@@ -100,21 +81,17 @@ RSpec.describe DocCategories::SidebarSetup do
       end
     end
 
-    context "with initial sections and existing topics" do
+    context "with existing topics" do
       it "publishes the completed sidebar once" do
         sections = messages.sole.data.fetch(:categories).sole.fetch(:doc_category_index)
         expect(result).to run_successfully
-        expect(sections.pluck("text")).to eq(
-          ["Setup", "Reference", I18n.t("doc_categories.all_topics")],
-        )
+        expect(sections.pluck("text")).to eq([I18n.t("doc_categories.all_topics")])
         expect(sections.last.fetch("links").pluck("topic_id")).to eq([topic.id])
       end
     end
 
-    context "when the sections and topic link already exist" do
+    context "when the topic link already exists" do
       before do
-        Fabricate(:doc_categories_sidebar_section, index:, title: "Setup")
-        Fabricate(:doc_categories_sidebar_section, index:, title: "Reference")
         all_topics =
           Fabricate(
             :doc_categories_sidebar_section,

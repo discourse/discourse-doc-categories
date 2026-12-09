@@ -4,8 +4,6 @@ module DocCategories
   class FindOrCreateSection
     include Service::Base
 
-    options { attribute :publish_changes, :boolean, default: true }
-
     params do
       attribute :category_id, :integer
       attribute :title
@@ -25,8 +23,6 @@ module DocCategories
       step :check_capacity
       only_if(:section_missing) { step :create_section }
     end
-
-    only_if(:should_publish) { step :publish_changes }
 
     private
 
@@ -62,14 +58,6 @@ module DocCategories
 
     def create_section(category:, params:)
       context[:section] = category.doc_categories_index.append_root_section!(params.title)
-    end
-
-    def should_publish(section:, options:)
-      section.previously_new_record? && options.publish_changes
-    end
-
-    def publish_changes(category:)
-      Action::PublishSidebarChanges.call(category_ids: [category.id])
     end
   end
 end
