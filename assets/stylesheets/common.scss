@@ -8,6 +8,11 @@
 .doc-composer-placement {
   flex: 1 1 50%;
   min-width: min(10.5em, 47%);
+  margin: 0 0 0.5em;
+
+  .uc-enable-composer-redesign & {
+    margin: 0;
+  }
 
   @include viewport.until(sm) {
     flex: 0 0 auto;
@@ -51,7 +56,11 @@
       display: block;
     }
 
-    &:not(.has-selection) .selected-name {
+    .select-kit-header {
+      color: var(--primary-high);
+    }
+
+    .uc-enable-composer-redesign &:not(.has-selection) .selected-name {
       color: var(--primary-medium);
     }
   }
