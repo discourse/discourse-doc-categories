@@ -255,7 +255,7 @@ module DocCategories
     end
 
     def replace_sections(built_sections:, saved_index:, hidden_links:)
-      saved_index.replace_sidebar_sections!(built_sections, hidden_links:)
+      Action::WriteSidebarSections.call(index: saved_index, sections: built_sections, hidden_links:)
     end
 
     def index_changed(built_sections:, index:)

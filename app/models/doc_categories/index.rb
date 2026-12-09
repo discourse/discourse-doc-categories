@@ -115,54 +115,6 @@ module DocCategories
       end
     end
 
-    def replace_sidebar_sections!(sections, hidden_links: hidden_links_by_section)
-      topic_ids = section_topic_ids(sections).uniq
-      topic_titles = ::Topic.where(id: topic_ids).pluck(:id, :title).to_h
-      auto_indexed_topic_ids = Set.new
-      if sections.any? { |section| section[:auto_index] }
-        auto_indexed_topic_ids =
-          DocCategories::SidebarLink
-            .auto_indexed
-            .joins(:sidebar_section)
-            .where(sidebar_section: { index_id: id })
-            .pluck(:topic_id)
-            .to_set
-      end
-
-      sidebar_links_scope.where.not(id: hidden_links.values.flatten.map(&:id)).delete_all
-      # Free sibling positions before reordering or reparenting retained sections.
-      sidebar_sections.update_all("position = -position - 1")
-      remaining = sidebar_sections.reload.index_by(&:id)
-      write_section =
-        lambda do |section, parent, position|
-          record = remaining.delete(section[:id]) || sidebar_sections.build
-          record.update!(
-            title: section[:title],
-            parent_section: parent,
-            position:,
-            auto_index: section[:auto_index],
-          )
-          items = section[:items].dup
-          hidden_links
-            .fetch(record.id.to_s, [])
-            .each { |link| items.insert([link.position, items.length].min, link) }
-          items.each_with_index do |item, item_position|
-            if item.is_a?(SidebarLink)
-              item.update!(position: item_position) if item.position != item_position
-            elsif item.key?(:items)
-              write_section.call(item, record, item_position)
-            else
-              create_link!(record, item, item_position, topic_titles, auto_indexed_topic_ids)
-            end
-          end
-        end
-      sections.each_with_index { |section, position| write_section.call(section, nil, position) }
-      sidebar_sections.where(id: remaining.keys).destroy_all
-      sidebar_sections.reset
-
-      touch
-    end
-
     def sidebar_visible_topic(topic)
       topic = valid_topic(topic)
       return if topic.nil?
@@ -235,25 +187,6 @@ module DocCategories
       topic = link.topic
       data = SidebarLinkSerializer.new(link, root: false, topic:, nested:).as_json
       data if data[:text].present? && data[:href].present?
-    end
-
-    def section_topic_ids(sections)
-      sections.flat_map do |section|
-        section[:items].flat_map do |item|
-          item.key?(:items) ? section_topic_ids([item]) : Array(item[:topic_id])
-        end
-      end
-    end
-
-    def create_link!(section, link, position, topic_titles, auto_indexed_topic_ids)
-      title = link[:title]
-      title = nil if link[:topic_id] && title == topic_titles[link[:topic_id]]
-      section.sidebar_links.create!(
-        **link.slice(:href, :topic_id),
-        title:,
-        position:,
-        auto_indexed: auto_indexed_topic_ids.include?(link[:topic_id]),
-      )
     end
 
     def hidden_link?(link, topics_by_href)
