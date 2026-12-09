@@ -26,7 +26,7 @@ module DocCategories
     transaction do
       model :category
       policy :can_edit_index, class_name: Policy::CanEditIndex
-      policy :visual_index_active
+      policy :visual_index_active, class_name: Policy::VisualIndexActive
       policy :topic_moves_into_category
       policy :topic_visible_in_sidebar
       model :section, optional: true
@@ -50,10 +50,6 @@ module DocCategories
 
     def fetch_category(params:)
       ::Category.lock.find_by(id: params.category_id)
-    end
-
-    def visual_index_active(category:)
-      SiteSetting.doc_categories_enabled && category.doc_categories_visual_index_active?
     end
 
     # The category definition topic can't move out of its own category.

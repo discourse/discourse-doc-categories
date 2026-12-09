@@ -51,6 +51,10 @@ module DocCategories
         )
     end
 
+    def free_section_slots
+      [MAX_SECTIONS - sidebar_sections.count, 0].max
+    end
+
     def append_root_section!(title)
       roots = sidebar_sections.where(parent_section_id: nil)
       roots.create!(title:, position: (roots.maximum(:position) || -1) + 1)

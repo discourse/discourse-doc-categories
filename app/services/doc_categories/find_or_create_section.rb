@@ -23,7 +23,7 @@ module DocCategories
     transaction do
       model :category
       policy :can_edit_index, class_name: Policy::CanEditIndex
-      policy :visual_index_active
+      policy :visual_index_active, class_name: Policy::VisualIndexActive
       model :section, :find_root_section, optional: true
       only_if(:section_found) { policy :section_has_room, class_name: Policy::SectionHasRoom }
       only_if(:section_missing) do
@@ -36,10 +36,6 @@ module DocCategories
 
     def fetch_category(params:)
       ::Category.lock.find_by(id: params.category_id)
-    end
-
-    def visual_index_active(category:)
-      SiteSetting.doc_categories_enabled && category.doc_categories_visual_index_active?
     end
 
     def find_root_section(category:, params:)

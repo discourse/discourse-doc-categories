@@ -45,10 +45,8 @@ module DocCategories
           on_failed_contract { raise Discourse::InvalidParameters.new(:doc_sidebar_placement) }
           on_model_not_found(:category) { raise Discourse::NotFound }
           on_failed_policy(:can_edit_index) { raise Discourse::InvalidAccess }
-          on_failed_policy(:visual_index_active) do
-            raise Discourse::InvalidParameters.new(
-                    I18n.t("doc_categories.errors.index_editor_unavailable"),
-                  )
+          on_failed_policy(:visual_index_active) do |policy|
+            raise Discourse::InvalidParameters.new(policy.reason)
           end
           on_failed_policy(:topic_moves_into_category) do
             raise Discourse::InvalidParameters.new(:category_id)

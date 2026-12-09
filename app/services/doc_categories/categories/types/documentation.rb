@@ -56,26 +56,33 @@ module DocCategories
                 end
               end
 
-              add_topics = ActiveModel::Type::Boolean.new.cast(values[:doc_include_topics])
-              if add_topics
+              if ActiveModel::Type::Boolean.new.cast(values[:doc_include_topics])
                 # Activating the index already schedules its post-commit broadcast.
-                SidebarSetup.call(
+                Sidebar::AddMissingCategoryTopics.call(
                   guardian:,
                   params: {
                     category_id: category.id,
-                    doc_include_topics: add_topics,
                   },
                   options: {
                     publish_changes: !index_activated,
                   },
                 ) do
                   on_failed_contract do |contract|
-                    raise Discourse::InvalidParameters.new(contract.errors.attribute_names.first)
+                    raise Discourse::InvalidParameters.new(contract.errors.full_messages.join(" "))
                   end
-                  on_failed_step(:plan_sections) do |step|
-                    raise Discourse::InvalidParameters.new(step.error)
+                  on_model_not_found(:category) { raise Discourse::NotFound }
+                  on_failed_policy(:can_edit_index) { raise Discourse::InvalidAccess }
+                  on_failed_policy(:visual_index_active) do |policy|
+                    raise Discourse::InvalidParameters.new(policy.reason)
                   end
-                  on_failure { raise Discourse::InvalidAccess }
+                  on_failed_policy(:topics_fit_in_sidebar) do |policy|
+                    raise Discourse::InvalidParameters.new(policy.reason)
+                  end
+                  on_failure do
+                    raise Discourse::InvalidParameters.new(
+                            I18n.t("doc_categories.errors.index_patch_failed"),
+                          )
+                  end
                 end
               end
             end

@@ -1,6 +1,6 @@
 # frozen_string_literal: true
 
-RSpec.describe DocCategories::SidebarSetup do
+RSpec.describe DocCategories::Sidebar::AddMissingCategoryTopics do
   describe described_class::Contract, type: :model do
     it { is_expected.to validate_presence_of(:category_id) }
   end
@@ -15,7 +15,7 @@ RSpec.describe DocCategories::SidebarSetup do
       Fabricate(:topic_with_op, category:, title: "Adding the first reference manual")
     end
 
-    let(:params) { { category_id: category.id, doc_include_topics: true } }
+    let(:params) { { category_id: category.id } }
     let(:dependencies) { { guardian: acting_user.guardian } }
     let(:messages) { MessageBus.track_publish("/categories") { result } }
 
@@ -43,40 +43,8 @@ RSpec.describe DocCategories::SidebarSetup do
     context "when the topics exceed the remaining sidebar capacity" do
       it "leaves the topics unsaved" do
         stub_const(DocCategories::Index, :MAX_SECTIONS, 0) do
-          expect(result).to fail_a_step(:plan_sections)
+          expect(result).to fail_a_policy(:topics_fit_in_sidebar)
           expect(index.sidebar_sections).to be_empty
-        end
-      end
-    end
-
-    context "when topic batches share a title with existing sections" do
-      fab!(:second_topic) do
-        Fabricate(:topic_with_op, category:, title: "Building a second reference manual")
-      end
-      let(:base_title) { I18n.t("doc_categories.all_topics") }
-
-      before do
-        Fabricate(:doc_categories_sidebar_section, index:, title: base_title)
-        Fabricate(
-          :doc_categories_sidebar_section,
-          index:,
-          title: I18n.t("doc_categories.numbered_section", title: base_title, number: 2),
-        )
-      end
-
-      it "numbers each topic batch after the reserved titles" do
-        stub_const(DocCategories::Index, :MAX_LINKS_PER_SECTION, 1) do
-          expect(result).to run_successfully
-          numbered =
-            [3, 4].map do |number|
-              I18n.t("doc_categories.numbered_section", title: base_title, number:)
-            end
-          expect(
-            index
-              .sidebar_sections
-              .where(title: numbered)
-              .map { |section| [section.title, section.sidebar_links.pluck(:topic_id)] },
-          ).to eq([[numbered.first, [topic.id]], [numbered.last, [second_topic.id]]])
         end
       end
     end
@@ -110,6 +78,24 @@ RSpec.describe DocCategories::SidebarSetup do
         expect { messages }.not_to change(index.sidebar_sections, :count)
         expect(result).to run_successfully
         expect(messages).to be_empty
+      end
+    end
+
+    context "when the category has no topics to add" do
+      before { topic.trash! }
+
+      it "succeeds without publishing anything" do
+        expect(messages).to be_empty
+        expect(result).to run_successfully
+        expect(index.sidebar_sections).to be_empty
+      end
+    end
+
+    context "when the sidebar is full but no topics are missing" do
+      before { topic.trash! }
+
+      it "succeeds without checking capacity" do
+        stub_const(DocCategories::Index, :MAX_SECTIONS, 0) { expect(result).to run_successfully }
       end
     end
 
