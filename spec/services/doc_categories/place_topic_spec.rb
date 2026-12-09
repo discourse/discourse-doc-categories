@@ -71,6 +71,36 @@ RSpec.describe DocCategories::PlaceTopic do
       it { is_expected.to fail_a_step(:resolve_root_section) }
     end
 
+    context "when the requested root section has reached its link limit" do
+      let(:params) { { category_id: category.id, new_section: destination.title } }
+
+      before do
+        Fabricate(:doc_categories_sidebar_link, sidebar_section: destination, href: "/t/other/1")
+      end
+
+      it "explains that the section is full" do
+        stub_const(DocCategories::Index, :MAX_LINKS_PER_SECTION, 1) do
+          expect(result).to fail_a_step(:resolve_root_section)
+          expect(result["result.step.resolve_root_section"].error).to eq(
+            I18n.t("doc_categories.errors.too_many_links", max: 1),
+          )
+        end
+      end
+    end
+
+    context "when the sidebar has no room for the requested root section" do
+      let(:params) { { category_id: category.id, new_section: "Guides" } }
+
+      it "explains that the sidebar is full" do
+        stub_const(DocCategories::Index, :MAX_SECTIONS, 1) do
+          expect(result).to fail_a_step(:resolve_root_section)
+          expect(result["result.step.resolve_root_section"].error).to eq(
+            I18n.t("doc_categories.errors.too_many_sections", max: 1),
+          )
+        end
+      end
+    end
+
     context "when the source no longer contains the topic" do
       let(:params) do
         { category_id: category.id, from_section_id: destination.id, new_section: "Guides" }

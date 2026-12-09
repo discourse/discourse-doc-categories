@@ -121,6 +121,18 @@ RSpec.describe "Documentation sidebar organization" do
       expect(section.sidebar_links.pluck(:topic_id)).to eq([response.parsed_body.fetch("topic_id")])
     end
 
+    it "rejects a new section without creating the topic when the sidebar is full" do
+      stub_const(DocCategories::Index, :MAX_SECTIONS, 1) do
+        expect {
+          post "/posts.json", params: params.merge(doc_sidebar_new_section: "Installation")
+        }.not_to change(Topic, :count)
+      end
+      expect(response.status).to eq(400)
+      expect(response.parsed_body["errors"].join).to include(
+        I18n.t("doc_categories.errors.too_many_sections", max: 1),
+      )
+    end
+
     it "creates a section with the topic atomically" do
       post "/posts.json", params: params.merge(doc_sidebar_new_section: "Installation")
       expect(response).to be_successful

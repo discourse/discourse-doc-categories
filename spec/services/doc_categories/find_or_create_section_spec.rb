@@ -84,7 +84,7 @@ RSpec.describe DocCategories::FindOrCreateSection do
 
       it "rejects the full section" do
         stub_const(DocCategories::Index, :MAX_LINKS_PER_SECTION, 1) do
-          expect(result).to fail_a_step(:check_capacity)
+          expect(result).to fail_a_policy(:section_has_room)
         end
       end
     end
@@ -94,7 +94,7 @@ RSpec.describe DocCategories::FindOrCreateSection do
 
       it "rejects a new section and preserves the existing one" do
         stub_const(DocCategories::Index, :MAX_SECTIONS, 1) do
-          expect(result).to fail_a_step(:check_capacity)
+          expect(result).to fail_a_policy(:sidebar_has_room)
           expect(index.sidebar_sections).to contain_exactly(section)
         end
       end

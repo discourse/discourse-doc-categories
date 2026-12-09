@@ -65,7 +65,12 @@ module DocCategories
       ) do
         on_success { |section:| context[:destination] = section }
         on_failed_contract { |contract| fail!(contract.errors.attribute_names.first) }
-        on_failed_step(:check_capacity) { |step| fail!(step.error) }
+        on_failed_policy(:section_has_room) do
+          fail!(I18n.t("doc_categories.errors.too_many_links", max: Index::MAX_LINKS_PER_SECTION))
+        end
+        on_failed_policy(:sidebar_has_room) do
+          fail!(I18n.t("doc_categories.errors.too_many_sections", max: Index::MAX_SECTIONS))
+        end
         on_failure { fail!(I18n.t("doc_categories.errors.index_editor_unavailable")) }
       end
     end

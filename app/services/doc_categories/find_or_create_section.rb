@@ -20,8 +20,11 @@ module DocCategories
       policy :can_edit_index, class_name: Policy::CanEditIndex
       policy :visual_index_active
       model :section, :find_root_section, optional: true
-      step :check_capacity
-      only_if(:section_missing) { step :create_section }
+      only_if(:section_found) { policy :section_has_room }
+      only_if(:section_missing) do
+        policy :sidebar_has_room
+        step :create_section
+      end
     end
 
     private
@@ -42,18 +45,20 @@ module DocCategories
         .find_by("LOWER(title) = LOWER(?)", params.title)
     end
 
-    def check_capacity(category:, section:)
-      if section
-        if section.sidebar_links.count >= Index::MAX_LINKS_PER_SECTION
-          fail!(I18n.t("doc_categories.errors.too_many_links", max: Index::MAX_LINKS_PER_SECTION))
-        end
-      elsif category.doc_categories_index.sidebar_sections.count >= Index::MAX_SECTIONS
-        fail!(I18n.t("doc_categories.errors.too_many_sections", max: Index::MAX_SECTIONS))
-      end
+    def section_found(section:)
+      section.present?
+    end
+
+    def section_has_room(section:)
+      section.sidebar_links.count < Index::MAX_LINKS_PER_SECTION
     end
 
     def section_missing(section:)
       section.nil?
+    end
+
+    def sidebar_has_room(category:)
+      category.doc_categories_index.sidebar_sections.count < Index::MAX_SECTIONS
     end
 
     def create_section(category:, params:)
