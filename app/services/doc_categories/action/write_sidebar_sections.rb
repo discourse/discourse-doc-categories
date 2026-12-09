@@ -2,9 +2,11 @@
 
 module DocCategories
   module Action
-    # Writes the editor's section tree over an index's saved sidebar. Sections are
-    # updated in place so they keep their IDs, visible links are recreated, and
-    # hidden links stay in their sections.
+    # This is what actually saves the sidebar from the visual editor. Sections are updated in
+    # place so they keep their IDs, since the composer's section picker and the sidebar revision
+    # both rely on them. Visible links get recreated from whatever the editor sent. Hidden links
+    # (topics that are unlisted or moved somewhere private right now) never make it to the
+    # editor, so we keep those where they were. Anything the editor removed gets deleted.
     class WriteSidebarSections < Service::ActionBase
       option :index
       option :sections

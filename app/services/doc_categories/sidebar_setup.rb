@@ -1,6 +1,11 @@
 # frozen_string_literal: true
 
 module DocCategories
+  # Runs when an admin turns a category into a Documentation category and chooses to add its
+  # existing topics. It grabs every eligible topic that isn't in the sidebar yet and puts them
+  # into an "All topics" section, spilling over into "All topics (2)" and so on when one section
+  # can't hold them all. If they won't fit in the sidebar at all we fail, rather than adding
+  # half of them and leaving the admin to work out which ones are missing.
   class SidebarSetup
     include Service::Base
 

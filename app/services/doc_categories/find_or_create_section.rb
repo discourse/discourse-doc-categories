@@ -1,6 +1,11 @@
 # frozen_string_literal: true
 
 module DocCategories
+  # The composer's "Optional section" picker uses this when an admin types a section name
+  # instead of picking an existing one. If there's already a top level section with that name
+  # (case doesn't matter) we just use it, otherwise we add a new one to the end of the sidebar.
+  # It doesn't publish anything itself, since it always runs as part of a bigger change like
+  # creating a topic, and whatever called it publishes the sidebar once at the end.
   class FindOrCreateSection
     include Service::Base
 
@@ -20,9 +25,9 @@ module DocCategories
       policy :can_edit_index, class_name: Policy::CanEditIndex
       policy :visual_index_active
       model :section, :find_root_section, optional: true
-      only_if(:section_found) { policy :section_has_room }
+      only_if(:section_found) { policy :section_has_room, class_name: Policy::SectionHasRoom }
       only_if(:section_missing) do
-        policy :sidebar_has_room
+        policy :sidebar_has_room, class_name: Policy::SidebarHasRoom
         step :create_section
       end
     end
@@ -49,16 +54,8 @@ module DocCategories
       section.present?
     end
 
-    def section_has_room(section:)
-      section.sidebar_links.count < Index::MAX_LINKS_PER_SECTION
-    end
-
     def section_missing(section:)
       section.nil?
-    end
-
-    def sidebar_has_room(category:)
-      category.doc_categories_index.sidebar_sections.count < Index::MAX_SECTIONS
     end
 
     def create_section(category:, params:)

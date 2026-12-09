@@ -115,6 +115,10 @@ module DocCategories
       end
     end
 
+    def links_targeting(topic)
+      sidebar_links_scope.targeting_topics([topic.id]).order(:position)
+    end
+
     def sidebar_visible_topic(topic)
       topic = valid_topic(topic)
       return if topic.nil?

@@ -45,30 +45,36 @@ RSpec.describe DocCategories::PlaceTopic do
       it { is_expected.to fail_a_policy(:can_edit_index) }
     end
 
+    context "when the category has no visual index" do
+      before { SiteSetting.doc_categories_enabled = false }
+
+      it { is_expected.to fail_a_policy(:visual_index_active) }
+    end
+
     context "when the destination is in another category" do
       fab!(:other_category, :category)
       let(:dependencies) { super().merge(destination_category_id: other_category.id) }
 
-      it { is_expected.to fail_a_policy(:category_matches) }
+      it { is_expected.to fail_a_policy(:topic_moves_into_category) }
     end
 
     context "when the topic is hidden" do
       before { topic.update!(visible: false) }
 
-      it { is_expected.to fail_a_policy(:topic_eligible) }
+      it { is_expected.to fail_a_policy(:topic_visible_in_sidebar) }
     end
 
     context "when the selected section is in a different index" do
       fab!(:other_section, :doc_categories_sidebar_section)
       let(:params) { super().merge(section_id: other_section.id) }
 
-      it { is_expected.to fail_to_find_a_model(:destination) }
+      it { is_expected.to fail_a_policy(:requested_section_exists) }
     end
 
     context "when the requested root section cannot be created" do
       let(:params) { { category_id: category.id, new_section: ["Guides"] } }
 
-      it { is_expected.to fail_a_step(:resolve_root_section) }
+      it { is_expected.to fail_a_step(:find_or_create_root_section) }
     end
 
     context "when the requested root section has reached its link limit" do
@@ -80,8 +86,8 @@ RSpec.describe DocCategories::PlaceTopic do
 
       it "explains that the section is full" do
         stub_const(DocCategories::Index, :MAX_LINKS_PER_SECTION, 1) do
-          expect(result).to fail_a_step(:resolve_root_section)
-          expect(result["result.step.resolve_root_section"].error).to eq(
+          expect(result).to fail_a_step(:find_or_create_root_section)
+          expect(result["result.step.find_or_create_root_section"].error).to eq(
             I18n.t("doc_categories.errors.too_many_links", max: 1),
           )
         end
@@ -93,8 +99,8 @@ RSpec.describe DocCategories::PlaceTopic do
 
       it "explains that the sidebar is full" do
         stub_const(DocCategories::Index, :MAX_SECTIONS, 1) do
-          expect(result).to fail_a_step(:resolve_root_section)
-          expect(result["result.step.resolve_root_section"].error).to eq(
+          expect(result).to fail_a_step(:find_or_create_root_section)
+          expect(result["result.step.find_or_create_root_section"].error).to eq(
             I18n.t("doc_categories.errors.too_many_sections", max: 1),
           )
         end
@@ -107,8 +113,33 @@ RSpec.describe DocCategories::PlaceTopic do
       end
 
       it "preserves the sidebar when the requested move conflicts" do
-        expect(result).to fail_a_step(:place_link)
+        expect(result).to fail_a_policy(:placement_is_current)
         expect(index.sidebar_sections.pluck(:id)).to eq([destination.id])
+      end
+    end
+
+    context "when the requested section has reached its link limit" do
+      before do
+        Fabricate(:doc_categories_sidebar_link, sidebar_section: destination, href: "/t/other/1")
+      end
+
+      it "leaves the topic out of the full section" do
+        stub_const(DocCategories::Index, :MAX_LINKS_PER_SECTION, 1) do
+          expect(result).to fail_a_policy(:section_has_room)
+          expect(destination.sidebar_links.where(topic:)).to be_empty
+        end
+      end
+    end
+
+    context "when the topic isn't in the sidebar yet" do
+      it "adds it to the requested section and publishes the sidebar" do
+        expect(messages.size).to eq(1)
+        expect(result).to run_successfully
+        expect(destination.sidebar_links.sole).to have_attributes(
+          topic:,
+          href: topic.relative_url,
+          auto_indexed: false,
+        )
       end
     end
 
@@ -134,6 +165,7 @@ RSpec.describe DocCategories::PlaceTopic do
       let(:params) { super().merge(from_section_id: source.id) }
 
       it "appends the saved link after the subsection and preserves its customized title" do
+        expect(messages.size).to eq(1)
         expect(result).to run_successfully
         expect(link.reload).to have_attributes(
           sidebar_section: destination,
@@ -159,6 +191,59 @@ RSpec.describe DocCategories::PlaceTopic do
         expect(messages).to be_empty
         expect(result).to run_successfully
         expect(destination.sidebar_links).to contain_exactly(link)
+      end
+    end
+
+    context "when the topic is in both the source and the requested section" do
+      fab!(:source) { Fabricate(:doc_categories_sidebar_section, index:) }
+      fab!(:source_link) do
+        Fabricate(
+          :doc_categories_sidebar_link,
+          sidebar_section: source,
+          topic:,
+          href: topic.relative_url,
+        )
+      end
+      fab!(:link) do
+        Fabricate(
+          :doc_categories_sidebar_link,
+          sidebar_section: destination,
+          topic:,
+          href: topic.relative_url,
+        )
+      end
+      let(:params) { super().merge(from_section_id: source.id) }
+
+      it "removes the source copy and keeps the existing one" do
+        expect(result).to run_successfully
+        expect(DocCategories::SidebarLink.where(topic:)).to contain_exactly(link)
+      end
+    end
+
+    context "when no section is requested" do
+      fab!(:link) do
+        Fabricate(
+          :doc_categories_sidebar_link,
+          sidebar_section: destination,
+          topic:,
+          href: topic.relative_url,
+        )
+      end
+      let(:params) { { category_id: category.id, from_section_id: destination.id } }
+
+      it "removes the topic from the sidebar and publishes the change" do
+        expect(messages.size).to eq(1)
+        expect(result).to run_successfully
+        expect(destination.sidebar_links).to be_empty
+      end
+    end
+
+    context "when no section is requested for a topic outside the sidebar" do
+      let(:params) { { category_id: category.id } }
+
+      it "succeeds without publishing anything" do
+        expect(messages).to be_empty
+        expect(result).to run_successfully
       end
     end
   end

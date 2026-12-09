@@ -41,21 +41,11 @@ module DocCategories
               FindOrCreateSection.call(guardian:, params: { category_id:, title: }) do
                 on_success { |section:| section.id }
                 on_failed_contract { raise Discourse::InvalidParameters.new(:title) }
-                on_failed_policy(:section_has_room) do
-                  raise Discourse::InvalidParameters.new(
-                          I18n.t(
-                            "doc_categories.errors.too_many_links",
-                            max: Index::MAX_LINKS_PER_SECTION,
-                          ),
-                        )
+                on_failed_policy(:section_has_room) do |policy|
+                  raise Discourse::InvalidParameters.new(policy.reason)
                 end
-                on_failed_policy(:sidebar_has_room) do
-                  raise Discourse::InvalidParameters.new(
-                          I18n.t(
-                            "doc_categories.errors.too_many_sections",
-                            max: Index::MAX_SECTIONS,
-                          ),
-                        )
+                on_failed_policy(:sidebar_has_room) do |policy|
+                  raise Discourse::InvalidParameters.new(policy.reason)
                 end
                 on_failure do
                   raise Discourse::InvalidParameters.new(

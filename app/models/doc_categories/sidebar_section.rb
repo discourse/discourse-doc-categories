@@ -32,6 +32,12 @@ module DocCategories
       end
     end
 
+    # Moves an existing link here, or adds a new one, at the end of the section.
+    def place_topic!(topic, link: nil)
+      link ||= SidebarLink.new(topic:, href: topic.relative_url)
+      link.update!(sidebar_section: self, position: next_item_position, auto_indexed: false)
+    end
+
     def next_item_position
       last_link = sidebar_links.maximum(:position)
       last_section = index.sidebar_sections.where(parent_section: self).maximum(:position)
