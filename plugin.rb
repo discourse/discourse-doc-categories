@@ -1,76 +1,19 @@
 # frozen_string_literal: true
 
 # name: discourse-doc-categories
-# about: Provides the ability for particular categories to be set aside for documentation, enabling additional features for them.
+# about: Migration notice for the bundled Documentation plugin.
 # meta_topic_id: 322376
-# version: 0.0.1
 # authors: Discourse
 # url: https://github.com/discourse/discourse-doc-categories
-# required_version: 3.3.0.beta4-dev
-
-enabled_site_setting :doc_categories_enabled
-
-register_asset "stylesheets/common.scss"
-
-GlobalSetting.add_default :docs_path, "docs"
-
-register_svg_icon "eraser"
-register_svg_icon "check-double"
-register_svg_icon "arrow-turn-up"
-register_svg_icon "book"
-
-module ::DocCategories
-  PLUGIN_NAME = "discourse-doc-categories"
-
-  def self.legacy_mode?
-    return false if defined?(::Docs) && SiteSetting.docs_enabled
-    SiteSetting.doc_categories_docs_legacy_enabled
-  end
-
-  class Initializer
-    attr_reader :plugin
-
-    def initialize(plugin)
-      @plugin = plugin
-    end
-
-    def apply
-      raise NotImplementedError
-    end
-  end
-
-  module Initializers
-    module_function
-
-    def apply(plugin)
-      constants.each do |c|
-        klass = const_get(c)
-        klass.new(plugin).apply if klass.is_a?(Class) && klass < Initializer
-      end
-    end
-  end
-end
-
-require_relative "lib/doc_categories/engine"
 
 after_initialize do
-  add_to_serializer(
-    :site,
-    :docs_legacy_path,
-    include_condition: -> { DocCategories.legacy_mode? },
-  ) { GlobalSetting.docs_path }
+  class ProblemCheck::DocumentationPluginBundled < ProblemCheck
+    def call
+      return no_problem unless Discourse.plugins_by_name.key?("documentation")
 
-  documentation_field = DocCategories::Categories::Types::Documentation::CUSTOM_FIELD
-  register_category_custom_field_type(documentation_field, :boolean)
-  register_preloaded_category_custom_fields(documentation_field)
-
-  reloadable_patch do
-    Topic.prepend ::DocCategories::Initializers::PlaceNewTopic::TopicPlacement
-    PostsController.prepend ::DocCategories::EditTopicPlacement
-    Category.prepend ::DocCategories::Initializers::CategoryExtension
-    CategoriesController.prepend ::DocCategories::Initializers::AddCategoryExtensions::CategoryUpdatePermissions
-    register_category_type(DocCategories::Categories::Types::Documentation)
+      problem
+    end
   end
 
-  DocCategories::Initializers.apply(self)
+  register_problem_check ProblemCheck::DocumentationPluginBundled
 end
